@@ -1,20 +1,5 @@
 import React from 'react';
-import {
-  ArrowLeft,
-  Shield,
-  Lock,
-  FolderCheck,
-  Bot,
-  Unplug,
-  Trash2,
-  Server,
-  Mail,
-} from 'lucide-react';
-import {
-  GoogleDocsLogo,
-  GoogleSheetsLogo,
-  GoogleCalendarLogo,
-} from '../components/BrandLogos';
+import { ArrowLeft, Shield } from 'lucide-react';
 import { PublicFooter } from '../components/PublicFooter';
 
 interface PrivacyPolicyPageProps {
@@ -48,22 +33,295 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
               Zivofly Privacy Policy
             </h1>
             <p className="text-xs sm:text-sm text-muted-foreground">
-              Effective Date: November 17, 2026 · Applies to Zivofly (
+              Effective Date: November 28, 2026 · Applies to Zivofly (
               <span className="font-medium text-foreground">zivofly.app</span>)
             </p>
           </div>
         </div>
 
-        {/* Summary Banner */}
-        <div className="surface-card p-6 space-y-3">
-          <h2 className="text-base font-semibold text-foreground">
-            Overview &amp; Google API Services Limited Use
-          </h2>
+        {/* Overview */}
+        <section className="surface-card p-6 sm:p-8 space-y-3">
+          <h2 className="text-lg font-semibold text-foreground">Overview</h2>
           <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-            Zivofly provides AI-assisted customer conversation automation across messaging and phone channels, along with optional customer-authorized integrations with Google Workspace (Google Docs, Google Sheets, and Google Calendar).
+            Zivofly provides AI-assisted customer conversation automation across messaging and phone channels, along with optional customer-authorized integrations with Google Workspace.
           </p>
           <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-            Zivofly&apos;s use and transfer to any other app of information received from Google APIs adheres to the{' '}
+            We process account information, business configuration, customer conversations and technical information to provide our services.
+          </p>
+          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            We do not sell personal information or customer conversations to data brokers, advertisers or unrelated third parties.
+          </p>
+          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            Our AI functionality is designed to provide business-specific assistance. Customer conversation information is not used to train a shared, general-purpose Zivofly AI model or another business&apos;s AI agent.
+          </p>
+          <div className="rounded-xl border border-border bg-muted/25 p-4 space-y-1.5 text-xs sm:text-sm text-muted-foreground">
+            <p>
+              <strong className="text-foreground">Legal entity:</strong> Zivofly Hub
+            </p>
+            <p>
+              <strong className="text-foreground">Country of registration:</strong> Nigeria
+            </p>
+            <p>
+              <strong className="text-foreground">Registered business address:</strong>{' '}
+              760251, Federal low-cost near zuma Royal, Gombe, Gombe State Nigeria
+            </p>
+          </div>
+        </section>
+
+        {/* 1. Meta Platform Data and Messaging Integrations */}
+        <section className="surface-card p-6 sm:p-8 space-y-4">
+          <h2 className="text-lg font-semibold text-foreground">
+            1. Meta Platform Data and Messaging Integrations
+          </h2>
+          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            Zivofly supports business-authorized integrations with:
+          </p>
+          <ul className="list-disc pl-5 space-y-1.5 text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            <li>WhatsApp Business Platform.</li>
+            <li>Instagram Messaging API.</li>
+            <li>Facebook Messenger Platform.</li>
+          </ul>
+          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            When a business connects one of these services, Zivofly processes information made available through the relevant API and the permissions granted by the business.
+          </p>
+          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            This may include customer messages, business messages, conversation history, customer identifiers, timestamps, delivery information, supported attachments, account identifiers and integration metadata.
+          </p>
+          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            We use this information to receive and deliver messages, maintain conversation history, provide customer support automation and operate the AI agents configured by the business.
+          </p>
+
+          <div className="space-y-3 pt-1">
+            <h3 className="text-sm sm:text-base font-semibold text-foreground">
+              1.1 WhatsApp Business Platform
+            </h3>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              Zivofly processes WhatsApp Business Platform Data to provide the messaging functionality requested by the connected business.
+            </p>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              Our use of this data is subject to the applicable WhatsApp Business terms and restrictions.
+            </p>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              WhatsApp Business Platform Data is not used to train general-purpose AI models or to improve AI models for unrelated businesses.
+            </p>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              Where permitted by applicable Meta terms, WhatsApp Business Platform Data may be used for fine-tuning a model exclusively for the business that generated or supplied the data. Such fine-tuning must not result in the data being used to create, develop, train or improve another AI model.
+            </p>
+          </div>
+
+          <div className="space-y-3 pt-1">
+            <h3 className="text-sm sm:text-base font-semibold text-foreground">
+              1.2 Instagram Messaging
+            </h3>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              When a business connects an eligible Instagram professional account, Zivofly may process messages and related information made available through the Instagram Messaging API.
+            </p>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              This information is used to manage customer enquiries, maintain relevant conversation context, deliver automated responses and operate the business&apos;s configured AI agents.
+            </p>
+          </div>
+
+          <div className="space-y-3 pt-1">
+            <h3 className="text-sm sm:text-base font-semibold text-foreground">
+              1.3 Facebook Messenger
+            </h3>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              When a business connects a Facebook Page, Zivofly may process messages and related information made available through the Messenger Platform.
+            </p>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              This information is used to manage customer conversations, maintain relevant history and support the business&apos;s configured communication workflows.
+            </p>
+          </div>
+
+          <div className="space-y-3 pt-1">
+            <h3 className="text-sm sm:text-base font-semibold text-foreground">
+              1.4 Authorization and Disconnection
+            </h3>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              Businesses authorize Meta integrations through the relevant Meta authorization process.
+            </p>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              The information accessible to Zivofly depends on the service connected, permissions granted and functionality made available by Meta.
+            </p>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              A business may disconnect a Meta integration through Zivofly&apos;s available settings or revoke the relevant authorization through Meta. Disconnection stops future access through that connection, but does not automatically delete information already stored in Zivofly.
+            </p>
+          </div>
+        </section>
+
+        {/* 2. Customer Conversations and Business-Specific AI */}
+        <section className="surface-card p-6 sm:p-8 space-y-4">
+          <h2 className="text-lg font-semibold text-foreground">
+            2. Customer Conversations and Business-Specific AI
+          </h2>
+          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            Zivofly processes customer conversation history to provide conversation management, customer context and AI-assisted business communication.
+          </p>
+
+          <div className="space-y-3 pt-1">
+            <h3 className="text-sm sm:text-base font-semibold text-foreground">
+              2.1 Conversations Handled by Humans and AI
+            </h3>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              Conversation history is not limited to messages handled by AI agents.
+            </p>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              It may include:
+            </p>
+            <ul className="list-disc pl-5 space-y-1.5 text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              <li>Messages exchanged between customers and human employees.</li>
+              <li>Messages exchanged between customers and AI agents.</li>
+              <li>Conversations involving both human employees and AI agents.</li>
+            </ul>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              Where enabled, authorized and legally permitted, previous conversations from either source may be used to provide relevant context and improve the performance of the AI agent serving that same business.
+            </p>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              For example, an earlier conversation between a customer and a human employee may contain product information, pricing, delivery details or business policies that help the business&apos;s AI agent answer a later enquiry.
+            </p>
+          </div>
+
+          <div className="space-y-3 pt-1">
+            <h3 className="text-sm sm:text-base font-semibold text-foreground">
+              2.2 Business-Specific Context and Retrieval
+            </h3>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              Zivofly primarily improves business-specific AI responses by making relevant information from the business&apos;s own authorized conversation history available to its AI agent through isolated conversation context and retrieval systems.
+            </p>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              This allows the agent to retrieve relevant information when responding to a customer without requiring the underlying general-purpose AI model to be retrained or have its model weights changed.
+            </p>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              Conversation-derived information is kept within the relevant business&apos;s authorized environment. We do not use one business&apos;s private conversation history to improve another business&apos;s AI agent.
+            </p>
+          </div>
+
+          <div className="space-y-3 pt-1">
+            <h3 className="text-sm sm:text-base font-semibold text-foreground">
+              2.3 No Shared General-Purpose Training
+            </h3>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              We do not use customer conversation history to train a shared, general-purpose Zivofly AI model.
+            </p>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              We do not use one business&apos;s private conversation history to train or improve AI agents belonging to unrelated businesses.
+            </p>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              Where an external AI provider processes information to generate a response, it does so as part of the requested service and subject to applicable contractual, privacy and platform restrictions. Customer conversation information is not authorized for use by that provider to train its general-purpose models.
+            </p>
+          </div>
+
+          <div className="space-y-3 pt-1">
+            <h3 className="text-sm sm:text-base font-semibold text-foreground">
+              2.4 Special WhatsApp Restrictions
+            </h3>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              WhatsApp Business Platform Data is subject to additional restrictions.
+            </p>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              It may be used for the messaging functionality and business-specific context retrieval permitted by the applicable WhatsApp terms. Any model fine-tuning using WhatsApp Business Platform Data must be limited to the exclusive use of the relevant business and must comply with Meta&apos;s applicable restrictions.
+            </p>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              We do not use WhatsApp Business Platform Data to train shared AI models or improve models for other businesses.
+            </p>
+          </div>
+        </section>
+
+        {/* 3. Telephony, Voice and TikTok Messaging Data */}
+        <section className="surface-card p-6 sm:p-8 space-y-4">
+          <h2 className="text-lg font-semibold text-foreground">
+            3. Telephony, Voice and TikTok Messaging Data
+          </h2>
+
+          <div className="space-y-3 pt-1">
+            <h3 className="text-sm sm:text-base font-semibold text-foreground">
+              3.1 Phone Calls and Voice Information
+            </h3>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              Where a business enables Zivofly phone-call functionality, we may process information necessary to receive, manage and respond to customer calls.
+            </p>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              Depending on the voice service and features enabled, this information may include:
+            </p>
+            <ul className="list-disc pl-5 space-y-1.5 text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              <li>Caller and recipient phone numbers.</li>
+              <li>Call identifiers and timestamps.</li>
+              <li>Call duration and call status.</li>
+              <li>Audio transmitted during a call.</li>
+              <li>Call recordings, where recording is enabled.</li>
+              <li>Transcripts generated from calls, where transcription is enabled.</li>
+              <li>AI-generated responses and call summaries.</li>
+              <li>Voice configuration and voice profile information where applicable.</li>
+            </ul>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              Audio recordings and transcripts are processed only where the relevant functionality is enabled and permitted. Businesses are responsible for providing legally required notices and obtaining any required consent before recording or transcribing calls.
+            </p>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              Where voice profiles or voice-generation features are used, the associated voice information is processed to provide the configured voice functionality. Such information is not sold to data brokers or used for unrelated purposes.
+            </p>
+          </div>
+
+          <div className="space-y-3 pt-1">
+            <h3 className="text-sm sm:text-base font-semibold text-foreground">
+              3.2 TikTok Messaging
+            </h3>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              Where a business connects an eligible TikTok account and uses supported messaging functionality, Zivofly may process information made available through the authorized TikTok integration.
+            </p>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              Depending on the integration, this may include:
+            </p>
+            <ul className="list-disc pl-5 space-y-1.5 text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              <li>Messages exchanged with customers.</li>
+              <li>TikTok account identifiers and usernames.</li>
+              <li>Message timestamps and related metadata.</li>
+              <li>Supported attachments.</li>
+              <li>Integration permissions and connection records.</li>
+            </ul>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              We use this information to manage customer enquiries, maintain relevant conversation context and provide the messaging functionality configured by the business.
+            </p>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              Access is limited to the permissions and capabilities made available by TikTok and the authorization granted by the connected business.
+            </p>
+          </div>
+        </section>
+
+        {/* 4. Data Sharing and Service Providers */}
+        <section className="surface-card p-6 sm:p-8 space-y-3">
+          <h2 className="text-lg font-semibold text-foreground">
+            4. Data Sharing and Service Providers
+          </h2>
+          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            Zivofly does not sell, rent or trade personal information or customer conversations to data brokers, advertisers or unrelated third parties.
+          </p>
+          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            We may share or make information available to service providers that help us operate Zivofly, including infrastructure providers, hosting providers, AI model providers, payment processors, messaging platforms and telephony providers.
+          </p>
+          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            These providers process information as necessary to deliver their services to Zivofly and are subject to applicable contractual, confidentiality and data-protection restrictions.
+          </p>
+          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            We may also disclose information where required by law, to protect the rights and security of Zivofly and its users, or in connection with a legitimate business transfer.
+          </p>
+        </section>
+
+        {/* 5. Google API Services Limited Use */}
+        <section className="surface-card p-6 sm:p-8 space-y-3">
+          <h2 className="text-lg font-semibold text-foreground">
+            5. Google API Services Limited Use
+          </h2>
+          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            Zivofly offers optional integrations with Google Workspace services, including Google Drive, Google Docs, Google Sheets and Google Calendar.
+          </p>
+          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            Google user data obtained through Google APIs is used only to provide or improve user-facing features that are visible and requested by the user.
+          </p>
+          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            Zivofly does not use Google user data to develop, improve or train generalized or public AI or machine-learning models.
+          </p>
+          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            Our use and transfer of information received from Google APIs complies with the{' '}
             <a
               href="https://developers.google.com/terms/api-services-user-data-policy"
               target="_blank"
@@ -72,223 +330,220 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
             >
               Google API Services User Data Policy
             </a>
-            , including the Limited Use requirements.
+            , including its Limited Use requirements.
           </p>
-        </div>
+        </section>
 
-        {/* 1. Account & Workspace Data */}
+        {/* 6. How Each Google Workspace Permission Is Used */}
         <section className="surface-card p-6 sm:p-8 space-y-3">
           <h2 className="text-lg font-semibold text-foreground">
-            1. Information You Provide to Zivofly
+            6. How Each Google Workspace Permission Is Used
           </h2>
           <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-            When you create a Zivofly account and configure a workspace, Zivofly collects the information needed to operate your account and customer agents, including:
+            Depending on the integration selected and permissions authorized, Zivofly may request access to:
           </p>
           <ul className="list-disc pl-5 space-y-1.5 text-xs sm:text-sm text-muted-foreground leading-relaxed">
-            <li>Account registration details such as your name, email address, and optional business name.</li>
-            <li>Agent configuration data, such as agent role instructions, tone, availability schedules, and knowledge text/files you explicitly upload to train your workspace agents.</li>
-            <li>Connected messaging or phone channel metadata and customer conversation records managed inside your workspace inbox.</li>
+            <li>
+              <strong className="text-foreground">Google Drive:</strong> Access to files individually selected by the user through Google Picker using the{' '}
+              <span className="font-mono text-[11px] text-foreground">drive.file</span> scope.
+            </li>
+            <li>
+              <strong className="text-foreground">Google Docs:</strong> Access to the contents of authorized documents using the applicable Docs permission, including{' '}
+              <span className="font-mono text-[11px] text-foreground">documents.readonly</span>.
+            </li>
+            <li>
+              <strong className="text-foreground">Google Sheets:</strong> Access to authorized spreadsheets using the applicable Sheets permissions, including{' '}
+              <span className="font-mono text-[11px] text-foreground">spreadsheets</span>.
+            </li>
+            <li>
+              <strong className="text-foreground">Google Calendar:</strong> Access to calendar information required for availability checks and appointment or booking workflows.
+            </li>
           </ul>
+          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            Zivofly uses these permissions only to provide the corresponding user-requested functionality.
+          </p>
         </section>
 
-        {/* 2. How Zivofly Accesses Google User Data */}
-        <section className="surface-card p-6 sm:p-8 space-y-4">
+        {/* 7. Individual Resource Selection and Strict Service Separation */}
+        <section className="surface-card p-6 sm:p-8 space-y-3">
           <h2 className="text-lg font-semibold text-foreground">
-            2. How Zivofly Accesses Google User Data via OAuth
+            7. Individual Resource Selection and Strict Service Separation
           </h2>
           <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-            Connecting Google services to Zivofly is completely optional. Each Google service is connected independently using standard Google OAuth 2.0 authorization initiated by you from your workspace settings.
+            Users select the Google resources they want Zivofly to access through the relevant authorization and selection process.
           </p>
-          <ul className="list-disc pl-5 space-y-1.5 text-xs sm:text-sm text-muted-foreground leading-relaxed">
-            <li>Zivofly never asks for, views, or stores your Google account password.</li>
-            <li>Each Google integration—Google Docs (Knowledge Base), Google Sheets, and Google Calendar—maintains its own separate connection status, account identity, and authorization record. You may connect only the services you want, including across separate Google accounts.</li>
-            <li>Zivofly records your Google account identifier/email and connection metadata in your workspace so you can see which Google account is linked to each service.</li>
-          </ul>
+          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            Google Drive, Docs, Sheets and Calendar permissions are managed according to the services and resources authorized by the user.
+          </p>
+          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            Selecting a resource for one service does not automatically grant unrestricted access to every resource in another service.
+          </p>
+          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            Users can review and manage their connected resources through the available Zivofly integration settings.
+          </p>
         </section>
 
-        {/* 3. Specific Purpose of Each Google Integration */}
-        <section className="surface-card p-6 sm:p-8 space-y-4">
+        {/* 8. How Selected Google Resources Are Used by AI Agents */}
+        <section className="surface-card p-6 sm:p-8 space-y-3">
           <h2 className="text-lg font-semibold text-foreground">
-            3. How Each Google Workspace Permission Is Used
+            8. How Selected Google Resources Are Used by AI Agents
           </h2>
           <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-            Zivofly requests only the permissions required for the specific Google service you choose to connect:
-          </p>
-
-          <div className="grid grid-cols-1 gap-3 pt-1">
-            <div className="rounded-xl border border-border bg-muted/25 p-4 flex items-start gap-3">
-              <div className="flex size-9 items-center justify-center rounded-lg border border-border bg-card shrink-0">
-                <GoogleDocsLogo className="size-5" />
-              </div>
-              <div className="space-y-1">
-                <h3 className="text-xs sm:text-sm font-semibold text-foreground">
-                  Google Docs (<span className="font-mono text-[11px]">drive.file</span> and{' '}
-                  <span className="font-mono text-[11px]">documents.readonly</span>)
-                </h3>
-                <p className="text-xs text-muted-foreground leading-relaxed">
-                  Used within your Knowledge Base with read-only permissions so you can select specific native Google Docs documents through the official Google Picker. Connecting Google Docs does not grant write access or automatic access to unselected files.
-                </p>
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-border bg-muted/25 p-4 flex items-start gap-3">
-              <div className="flex size-9 items-center justify-center rounded-lg border border-border bg-card shrink-0">
-                <GoogleSheetsLogo className="size-5" />
-              </div>
-              <div className="space-y-1">
-                <h3 className="text-xs sm:text-sm font-semibold text-foreground">
-                  Google Sheets (<span className="font-mono text-[11px]">drive.file</span> and{' '}
-                  <span className="font-mono text-[11px]">spreadsheets</span>)
-                </h3>
-                <p className="text-xs text-muted-foreground leading-relaxed">
-                  Used to allow you to select specific native Google Sheets spreadsheets through the Sheets Picker and synchronize product catalogs, pricing lookups, or customer lead capture rows strictly within the spreadsheets you select.
-                </p>
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-border bg-muted/25 p-4 flex items-start gap-3">
-              <div className="flex size-9 items-center justify-center rounded-lg border border-border bg-card shrink-0">
-                <GoogleCalendarLogo className="size-5" />
-              </div>
-              <div className="space-y-1">
-                <h3 className="text-xs sm:text-sm font-semibold text-foreground">
-                  Google Calendar
-                </h3>
-                <p className="text-xs text-muted-foreground leading-relaxed">
-                  Used to check real-time appointment slot availability, create customer bookings requested during conversations, and include calendar event or meeting details configured by your business.
-                </p>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* 4. Customer-Controlled Resource Selection */}
-        <section className="surface-card p-6 sm:p-8 space-y-3">
-          <div className="flex items-center gap-2 text-foreground">
-            <FolderCheck className="size-4 text-primary shrink-0" />
-            <h2 className="text-lg font-semibold">
-              4. Individual Resource Selection &amp; Strict Service Separation
-            </h2>
-          </div>
-          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-            For Google Docs and Google Sheets, Zivofly enforces explicit customer-controlled resource authorization:
-          </p>
-          <ul className="list-disc pl-5 space-y-1.5 text-xs sm:text-sm text-muted-foreground leading-relaxed">
-            <li>You select individual documents or spreadsheets using the official Google Picker interface. Only the Google file IDs you choose are submitted to Zivofly&apos;s backend, where file metadata is verified before saving authorization.</li>
-            <li>Google Docs and Google Sheets maintain separate authorized resource lists tied to each service&apos;s own connection ID. Authorizing a file in one service does not automatically authorize or expose it in another service.</li>
-            <li>Within each agent&apos;s configuration, you can also toggle which authorized resources that specific agent is permitted to access.</li>
-          </ul>
-        </section>
-
-        {/* 5. How AI Agents Use Selected Google Resources */}
-        <section className="surface-card p-6 sm:p-8 space-y-3">
-          <div className="flex items-center gap-2 text-foreground">
-            <Bot className="size-4 text-primary shrink-0" />
-            <h2 className="text-lg font-semibold">
-              5. How Selected Google Resources Are Used by AI Agents
-            </h2>
-          </div>
-          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-            Customer-configured AI agents access authorized Google resources only at runtime to perform tasks configured by the workspace owner—such as answering customer questions using an authorized Google Doc or PDF, looking up or recording rows in an authorized Google Sheet, or checking Google Calendar slots.
+            When a user authorizes a Google resource, Zivofly may make the permitted information available to the configured AI agent to perform tasks requested by the business.
           </p>
           <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-            Zivofly does <strong>not</strong> use Google user data, selected Drive/Docs/Sheets content, or Calendar events to train generalized or public AI/ML models.
+            For example, an AI agent may retrieve information from an authorized document or spreadsheet to answer a business enquiry or use authorized calendar information to support appointment scheduling.
+          </p>
+          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            Google user data is used to provide the requested functionality. It is not used to train generalized or public AI models.
           </p>
         </section>
 
-        {/* 6. Token Storage & Protection */}
+        {/* 9. How OAuth Access and Refresh Tokens Are Handled */}
         <section className="surface-card p-6 sm:p-8 space-y-3">
-          <div className="flex items-center gap-2 text-foreground">
-            <Lock className="size-4 text-primary shrink-0" />
-            <h2 className="text-lg font-semibold">
-              6. How OAuth Access &amp; Refresh Tokens Are Handled
-            </h2>
-          </div>
-          <ul className="list-disc pl-5 space-y-1.5 text-xs sm:text-sm text-muted-foreground leading-relaxed">
-            <li>OAuth code exchanges, access tokens, and refresh tokens are processed and stored server-side within Zivofly&apos;s Supabase backend infrastructure, scoped to verified workspace ownership.</li>
-            <li>The Zivofly browser application does not store Google OAuth refresh tokens or long-lived access tokens in browser storage (<span className="font-mono text-[11px]">localStorage</span> or <span className="font-mono text-[11px]">sessionStorage</span>).</li>
-            <li>When you open Google Picker, Zivofly&apos;s backend issues a short-lived access token solely in memory for that connection so Google Picker can display your files, and verifies account email and required scopes before opening the modal.</li>
-            <li>All network communication between the browser, Zivofly backend services, and Google APIs occurs over HTTPS/TLS. Zivofly does not claim third-party security certifications unless explicitly verified and published.</li>
-          </ul>
+          <h2 className="text-lg font-semibold text-foreground">
+            9. How OAuth Access and Refresh Tokens Are Handled
+          </h2>
+          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            Google OAuth credentials are handled through Zivofly&apos;s server-side integration infrastructure.
+          </p>
+          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            OAuth access and refresh tokens are stored server-side in Supabase and are not stored as long-lived credentials in browser storage.
+          </p>
+          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            Short-lived tokens used for Google Picker interactions may be held temporarily in application memory.
+          </p>
+          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            Zivofly uses encrypted HTTPS/TLS connections when transmitting information between supported application components and external services.
+          </p>
         </section>
 
-        {/* 7. Third-Party Service Providers */}
+        {/* 10. Disconnecting Integrations and Revoking Authorization */}
         <section className="surface-card p-6 sm:p-8 space-y-3">
-          <div className="flex items-center gap-2 text-foreground">
-            <Server className="size-4 text-primary shrink-0" />
-            <h2 className="text-lg font-semibold">
-              7. Data Sharing &amp; Service Providers
-            </h2>
-          </div>
+          <h2 className="text-lg font-semibold text-foreground">
+            10. Disconnecting Integrations and Revoking Authorization
+          </h2>
           <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-            Zivofly does not sell your Google user data or personal data, and does not transfer Google user data to third parties for advertising, data brokering, or unrelated marketing purposes.
+            Users may disconnect supported integrations through the available Zivofly settings.
           </p>
           <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-            To operate the Zivofly application and execute customer-requested AI workflows, Zivofly relies on infrastructure and processing providers solely as necessary to deliver the service:
+            For Google integrations, users may also review and revoke Zivofly&apos;s access through their Google Account permissions page:
           </p>
-          <ul className="list-disc pl-5 space-y-1.5 text-xs sm:text-sm text-muted-foreground leading-relaxed">
-            <li><strong>Application &amp; Database Infrastructure:</strong> Supabase (authentication, PostgreSQL workspace database, and server-side Edge Functions) and Cloudflare Pages (web application hosting).</li>
-            <li><strong>AI &amp; Conversation Processing:</strong> Server-side AI model APIs used to generate customer conversation responses requested by your configured agents based on authorized workspace data.</li>
-            <li><strong>Connected Messaging &amp; Telephony Channels:</strong> Meta (WhatsApp, Instagram, Messenger), TikTok, or voice telephony providers only for messages or calls you configure on those channels.</li>
-          </ul>
-          <p className="text-xs text-muted-foreground leading-relaxed bg-muted/40 border border-border rounded-xl p-3">
-            Note: Specific subprocessor lists, legal entity details, and written data processing terms should be confirmed with the Zivofly service operator via{' '}
-            <button
-              type="button"
-              onClick={() => onNavigate('/support')}
-              className="text-primary underline cursor-pointer"
+          <p className="text-xs sm:text-sm leading-relaxed">
+            <a
+              href="https://myaccount.google.com/permissions"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-primary underline hover:opacity-85 break-all"
             >
-              Contact &amp; Support
-            </button>
+              https://myaccount.google.com/permissions
+            </a>
+          </p>
+          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            Revoking access prevents future API access through the revoked authorization. It does not automatically delete information previously stored in Zivofly.
+          </p>
+        </section>
+
+        {/* 11. Data Security */}
+        <section className="surface-card p-6 sm:p-8 space-y-3">
+          <h2 className="text-lg font-semibold text-foreground">
+            11. Data Security
+          </h2>
+          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            Zivofly uses technical and organizational measures designed to protect information against unauthorized access, disclosure, alteration and destruction.
+          </p>
+          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            These measures include access controls, server-side credential handling, secure data transmission and platform security monitoring.
+          </p>
+          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            No method of electronic storage or transmission is completely secure. Zivofly cannot guarantee absolute security.
+          </p>
+        </section>
+
+        {/* 12. International Data Transfers */}
+        <section className="surface-card p-6 sm:p-8 space-y-3">
+          <h2 className="text-lg font-semibold text-foreground">
+            12. International Data Transfers
+          </h2>
+          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            Zivofly and its service providers may process information in countries other than the country where the information was originally collected.
+          </p>
+          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            Where required, we use appropriate safeguards for international transfers in accordance with applicable data-protection laws.
+          </p>
+        </section>
+
+        {/* 13. Your Privacy Rights */}
+        <section className="surface-card p-6 sm:p-8 space-y-3">
+          <h2 className="text-lg font-semibold text-foreground">
+            13. Your Privacy Rights
+          </h2>
+          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            Depending on applicable law, individuals may have rights to:
+          </p>
+          <ul className="list-disc pl-5 space-y-1.5 text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            <li>Request access to personal information.</li>
+            <li>Request correction of inaccurate information.</li>
+            <li>Request deletion of personal information.</li>
+            <li>Object to or restrict certain processing.</li>
+            <li>Withdraw consent where processing is based on consent.</li>
+            <li>Submit a complaint to an applicable data-protection authority.</li>
+          </ul>
+          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            Requests may be submitted to{' '}
+            <a
+              href="mailto:privacy@zivofly.app"
+              className="text-primary underline font-medium"
+            >
+              privacy@zivofly.app
+            </a>
             .
           </p>
         </section>
 
-        {/* 8. Disconnecting & Revocation */}
+        {/* 14. Cookies and Similar Technologies */}
         <section className="surface-card p-6 sm:p-8 space-y-3">
-          <div className="flex items-center gap-2 text-foreground">
-            <Unplug className="size-4 text-primary shrink-0" />
-            <h2 className="text-lg font-semibold">
-              8. Disconnecting Integrations &amp; Revoking Authorization
-            </h2>
-          </div>
+          <h2 className="text-lg font-semibold text-foreground">
+            14. Cookies and Similar Technologies
+          </h2>
           <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-            You remain in full control of your Google permissions and can revoke access at any time:
+            Zivofly may use cookies or similar technologies to maintain sessions, support account functionality, protect the platform and understand application performance.
           </p>
-          <ul className="list-disc pl-5 space-y-1.5 text-xs sm:text-sm text-muted-foreground leading-relaxed">
-            <li><strong>Remove Individual Files:</strong> Click <strong>Remove</strong> next to any authorized document or spreadsheet in Google Docs (Knowledge Base) or Google Sheets to revoke Zivofly&apos;s authorization for that item in that service. Your original file in Google is never deleted.</li>
-            <li><strong>Disconnect Any Service:</strong> Click <strong>Disconnect</strong> on Google Docs, Google Sheets, or Google Calendar to revoke and remove Zivofly&apos;s stored credentials for that service independently without disrupting your other integrations.</li>
-            <li><strong>Revoke Directly via Google:</strong> You can also revoke Zivofly&apos;s access at any time in your Google Account permissions dashboard at{' '}
-              <a
-                href="https://myaccount.google.com/permissions"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-primary underline hover:opacity-85"
-              >
-                myaccount.google.com/permissions
-              </a>
-              .
-            </li>
-          </ul>
+          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            Users may manage cookies through their browser settings. Disabling certain cookies may affect platform functionality.
+          </p>
         </section>
 
-        {/* 9. Data Deletion & Retention */}
+        {/* 15. Children's Privacy */}
         <section className="surface-card p-6 sm:p-8 space-y-3">
-          <div className="flex items-center gap-2 text-foreground">
-            <Trash2 className="size-4 text-primary shrink-0" />
-            <h2 className="text-lg font-semibold">
-              9. Data Deletion &amp; Retention
-            </h2>
-          </div>
+          <h2 className="text-lg font-semibold text-foreground">
+            15. Children&apos;s Privacy
+          </h2>
           <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-            Zivofly retains account, workspace configuration, and authorized resource records while your account remains active or until you disconnect an integration or delete your account. Exact backup and log retention durations are maintained operationally by the workspace/platform administrator and are not represented as fixed statutory guarantees here.
+            Zivofly is a business-oriented service and is not designed for children.
           </p>
           <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-            You can request or perform deletion of your data in two ways:
+            We do not knowingly collect personal information directly from children in violation of applicable law. If we become aware that such information has been collected, we will take appropriate steps to address it.
           </p>
-          <ul className="list-disc pl-5 space-y-1.5 text-xs sm:text-sm text-muted-foreground leading-relaxed">
-            <li>
-              <strong>Self-Service Account Deletion:</strong> If you are signed in, go to{' '}
+        </section>
+
+        {/* 16. Data Deletion and Retention */}
+        <section className="surface-card p-6 sm:p-8 space-y-4">
+          <h2 className="text-lg font-semibold text-foreground">
+            16. Data Deletion and Retention
+          </h2>
+          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            Zivofly provides account deletion and privacy request mechanisms so businesses and individuals can exercise control over information processed through the platform.
+          </p>
+
+          <div className="space-y-3 pt-1">
+            <h3 className="text-sm sm:text-base font-semibold text-foreground">
+              16.1 Account Deletion
+            </h3>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              A signed-in account holder can initiate account deletion through:
+            </p>
+            <p className="text-xs sm:text-sm font-semibold text-foreground">
               {isAuthenticated ? (
                 <button
                   type="button"
@@ -299,62 +554,204 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
                 </button>
               ) : (
                 <span>Account Profile &rarr; Delete Account</span>
-              )}{' '}
-              to permanently delete your profile, agents, channel configurations, and workspace data.
-            </li>
-            <li>
-              <strong>Support Deletion Request:</strong> Submit a data deletion request through our{' '}
-              <button
-                type="button"
-                onClick={() => onNavigate('/support')}
-                className="text-primary underline cursor-pointer"
-              >
-                Support page
-              </button>{' '}
-              or email{' '}
+              )}
+            </p>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              When account deletion is completed, Zivofly deletes the account&apos;s associated personal information and business data from its active systems, including:
+            </p>
+            <ul className="list-disc pl-5 space-y-1.5 text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              <li>Account and profile information.</li>
+              <li>Associated workspace data and membership records.</li>
+              <li>Agent configurations and channel configurations.</li>
+              <li>Customer conversation history, including conversations handled by humans and AI agents.</li>
+              <li>Conversation-derived knowledge and business-specific AI context or learning records.</li>
+              <li>Stored integration credentials and authorization records.</li>
+              <li>Other personal information associated with the deleted account.</li>
+            </ul>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              Information is not retained for continued AI learning after deletion has been completed.
+            </p>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              Some information may remain temporarily in backups until those backups are overwritten or securely deleted through the applicable retention process. Limited information may also be retained where required by law or necessary for legitimate accounting, security or fraud-prevention purposes. Such retained information is restricted to those purposes.
+            </p>
+          </div>
+
+          <div className="space-y-3 pt-1">
+            <h3 className="text-sm sm:text-base font-semibold text-foreground">
+              16.2 Individual Privacy Requests
+            </h3>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              Individuals whose information appears in customer conversations may request access, correction or deletion by contacting:
+            </p>
+            <p className="text-xs sm:text-sm leading-relaxed">
               <a
                 href="mailto:privacy@zivofly.app"
-                className="text-primary underline"
+                className="text-primary underline font-medium"
               >
                 privacy@zivofly.app
               </a>
-              .
-            </li>
-          </ul>
+            </p>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              We review and handle valid requests in accordance with applicable privacy laws and our responsibilities to the business using Zivofly.
+            </p>
+          </div>
+
+          <div className="space-y-3 pt-1">
+            <h3 className="text-sm sm:text-base font-semibold text-foreground">
+              16.3 External Platforms
+            </h3>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              Deleting a Zivofly account or disconnecting an integration does not automatically delete information independently held by Meta, Google, TikTok or another external service. Requests concerning information held directly by those platforms may also need to be submitted to the relevant provider.
+            </p>
+          </div>
         </section>
 
-        {/* 10. Contact */}
+        {/* 17. Account, Billing and Technical Data */}
+        <section className="surface-card p-6 sm:p-8 space-y-4">
+          <h2 className="text-lg font-semibold text-foreground">
+            17. Account, Billing and Technical Data
+          </h2>
+
+          <div className="space-y-3 pt-1">
+            <h3 className="text-sm sm:text-base font-semibold text-foreground">
+              17.1 Account and Workspace Information
+            </h3>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              When you create a Zivofly account or join a workspace, we collect information necessary to provide and manage the service. This may include:
+            </p>
+            <ul className="list-disc pl-5 space-y-1.5 text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              <li>Your name and email address.</li>
+              <li>Account authentication and login information.</li>
+              <li>Business name and workspace details.</li>
+              <li>Workspace membership, roles and permissions.</li>
+              <li>Agent configurations, instructions, schedules and settings.</li>
+              <li>Knowledge text and files uploaded by workspace administrators.</li>
+              <li>Integration settings and connection status.</li>
+              <li>Account preferences and support communications.</li>
+            </ul>
+          </div>
+
+          <div className="space-y-3 pt-1">
+            <h3 className="text-sm sm:text-base font-semibold text-foreground">
+              17.2 Billing and Payment Information
+            </h3>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              When a business purchases a subscription, token package or other paid service, we may process billing and transaction information, including:
+            </p>
+            <ul className="list-disc pl-5 space-y-1.5 text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              <li>Subscription plan and billing status.</li>
+              <li>Purchase and transaction identifiers.</li>
+              <li>Payment amount, currency and transaction dates.</li>
+              <li>Invoice and billing history.</li>
+              <li>Payment provider responses and transaction status.</li>
+              <li>Relevant records required for accounting, fraud prevention and payment support.</li>
+            </ul>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              Payments may be handled by external payment processors. Where payment details are collected directly by a payment processor, those details are subject to that provider&apos;s privacy practices. Zivofly does not claim to store complete payment card details unless its payment infrastructure actually receives and stores them.
+            </p>
+          </div>
+
+          <div className="space-y-3 pt-1">
+            <h3 className="text-sm sm:text-base font-semibold text-foreground">
+              17.3 Automatically Collected Technical Information
+            </h3>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              When you access Zivofly, we may automatically collect:
+            </p>
+            <ul className="list-disc pl-5 space-y-1.5 text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              <li>IP address.</li>
+              <li>Browser type and version.</li>
+              <li>Device type and operating system.</li>
+              <li>Login dates and session information.</li>
+              <li>Application usage and interaction records.</li>
+              <li>Server logs, diagnostic records and error reports.</li>
+              <li>Security events and integration activity.</li>
+              <li>Performance and operational information.</li>
+            </ul>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              We use this information to maintain the platform, troubleshoot issues, protect accounts, detect abuse and improve service reliability.
+            </p>
+          </div>
+        </section>
+
+        {/* 18. Changes to This Privacy Policy */}
         <section className="surface-card p-6 sm:p-8 space-y-3">
-          <div className="flex items-center gap-2 text-foreground">
-            <Mail className="size-4 text-primary shrink-0" />
-            <h2 className="text-lg font-semibold">
-              10. Privacy Contact Information
-            </h2>
+          <h2 className="text-lg font-semibold text-foreground">
+            18. Changes to This Privacy Policy
+          </h2>
+          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            We may update this Privacy Policy from time to time to reflect changes to our services, technology, legal obligations or data-processing practices.
+          </p>
+          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            When we make changes, we will update the effective date displayed at the beginning of this policy. Where required by law, we will provide additional notice of material changes.
+          </p>
+        </section>
+
+        {/* 19. Privacy Contact and Legal Entity */}
+        <section className="surface-card p-6 sm:p-8 space-y-4">
+          <h2 className="text-lg font-semibold text-foreground">
+            19. Privacy Contact and Legal Entity
+          </h2>
+          <div className="space-y-1.5 text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            <p>
+              <strong className="text-foreground">Registered legal business name:</strong>{' '}
+              Zivofly Hub
+            </p>
+            <p>
+              <strong className="text-foreground">Country of registration:</strong> Nigeria
+            </p>
+            <p>
+              <strong className="text-foreground">Registered business address:</strong>{' '}
+              760251, Federal low-cost near zuma Royal, Gombe, Gombe State Nigeria
+            </p>
           </div>
           <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-            If you have questions about this Privacy Policy, Google Workspace data access, or data deletion requests, contact us at{' '}
-            <a
-              href="mailto:privacy@zivofly.app"
-              className="text-primary underline font-medium"
-            >
-              privacy@zivofly.app
-            </a>{' '}
-            or{' '}
-            <a
-              href="mailto:support@zivofly.app"
-              className="text-primary underline font-medium"
-            >
-              support@zivofly.app
-            </a>
-            , or visit our{' '}
-            <button
-              type="button"
-              onClick={() => onNavigate('/support')}
-              className="text-primary underline cursor-pointer"
-            >
-              Contact &amp; Support page
-            </button>
-            .
+            For privacy questions, data access or deletion requests, contact:
+          </p>
+          <div className="space-y-1.5 text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            <p>
+              <strong className="text-foreground">Privacy:</strong>{' '}
+              <a
+                href="mailto:privacy@zivofly.app"
+                className="text-primary underline font-medium"
+              >
+                privacy@zivofly.app
+              </a>
+            </p>
+            <p>
+              <strong className="text-foreground">Support:</strong>{' '}
+              <a
+                href="mailto:support@zivofly.app"
+                className="text-primary underline font-medium"
+              >
+                support@zivofly.app
+              </a>
+            </p>
+            <p>
+              <strong className="text-foreground">Website:</strong>{' '}
+              <a
+                href="https://zivofly.app"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-primary underline font-medium"
+              >
+                https://zivofly.app
+              </a>
+            </p>
+            <p>
+              <strong className="text-foreground">Privacy Policy:</strong>{' '}
+              <a
+                href="https://zivofly.app/privacy"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-primary underline font-medium"
+              >
+                https://zivofly.app/privacy
+              </a>
+            </p>
+          </div>
+          <p className="text-xs sm:text-sm font-semibold text-foreground pt-2 border-t border-border">
+            Zivofly — Your conversations. Your business. Your control.
           </p>
         </section>
       </div>
