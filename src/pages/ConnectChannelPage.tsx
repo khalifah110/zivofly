@@ -1,27 +1,59 @@
-import React, { useState, useEffect } from 'react';
-import { Check, Lock, ExternalLink, RefreshCw, CheckCircle2 } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  Check,
+  Lock,
+  ExternalLink,
+  RefreshCw,
+  CheckCircle2,
+  AlertCircle,
+  Loader2,
+  Settings,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { CHANNELS } from '../lib/channels';
-import { Agent } from '../types';
+import { Agent, ChannelConnection, WhatsAppConnectResult } from '../types';
 import { apiFetch } from '../lib/api';
 import { MetaOAuthModal } from '../components/MetaOAuthModal';
+import {
+  loadMetaFacebookSdk,
+  isMetaFacebookSdkReady,
+  startWhatsAppEmbeddedSignup,
+  WhatsAppEmbeddedSignupError,
+  ActiveWhatsAppSignupHandle,
+} from '../lib/metaWhatsAppEmbeddedSignup';
+import { connectWhatsAppEmbeddedSignup } from '../lib/supabaseService';
 
 interface ConnectChannelPageProps {
   channelKey: string;
   agents: Agent[];
+  workspaceId: string | null;
   onNavigate: (path: string) => void;
-  onConnectionCreated: (newConn: any) => void;
+  onConnectionCreated: (newConn: ChannelConnection) => void;
+  onRefreshConnections?: () => Promise<void>;
 }
+
+type WhatsAppConnectPhase =
+  | 'idle'
+  | 'awaiting_meta'
+  | 'verifying_backend'
+  | 'connected'
+  | 'error';
 
 export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
   channelKey,
   agents,
+  workspaceId,
   onNavigate,
   onConnectionCreated,
+  onRefreshConnections,
 }) => {
   const channel = CHANNELS[channelKey] || CHANNELS.whatsapp;
+  const isWhatsApp = channel.key === 'whatsapp';
   const isCall = channel.key === 'call';
-  const isMeta = channel.key === 'instagram' || channel.key === 'messenger' || channel.key === 'tiktok';
+  const isMeta =
+    channel.key === 'instagram' ||
+    channel.key === 'messenger' ||
+    channel.key === 'tiktok';
 
   const [step, setStep] = useState(0);
   const [accountHandle, setAccountHandle] = useState('');
@@ -32,18 +64,39 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
     messages: true,
   });
 
+  // Non-WhatsApp Meta modal state (Instagram & Messenger)
   const [isMetaOAuthModalOpen, setIsMetaOAuthModalOpen] = useState(false);
   const [metaOAuthConnected, setMetaOAuthConnected] = useState(false);
   const [metaOAuthData, setMetaOAuthData] = useState<{
-    wabaId?: string;
     businessName?: string;
-    token?: string;
-    phoneNumber?: string;
+    accountHandle?: string;
   } | null>(null);
+
+  // Real Meta WhatsApp Embedded Signup state
+  const [sdkStatus, setSdkStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>(
+    isWhatsApp && isMetaFacebookSdkReady() ? 'ready' : 'idle'
+  );
+  const [sdkError, setSdkError] = useState<string | null>(null);
+  const [whatsAppPhase, setWhatsAppPhase] = useState<WhatsAppConnectPhase>('idle');
+  const [whatsAppError, setWhatsAppError] = useState<string | null>(null);
+  const [whatsAppConnectedResult, setWhatsAppConnectedResult] =
+    useState<WhatsAppConnectResult | null>(null);
+  const activeSignupRef = useRef<ActiveWhatsAppSignupHandle | null>(null);
 
   const [selectedAgentId, setSelectedAgentId] = useState(agents[0]?.id || '');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  // Reset wizard state if channel changes
+  useEffect(() => {
+    setStep(0);
+    setWhatsAppPhase('idle');
+    setWhatsAppError(null);
+    setWhatsAppConnectedResult(null);
+    activeSignupRef.current?.cancel();
+    activeSignupRef.current = null;
+  }, [channel.key]);
+
+  // Keep selectedAgentId in sync with workspace agents
   useEffect(() => {
     if (agents.length > 0 && !agents.some((a) => a.id === selectedAgentId)) {
       setSelectedAgentId(agents[0].id);
@@ -52,15 +105,195 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
     }
   }, [agents, selectedAgentId]);
 
+  // Preload official Meta JavaScript SDK when viewing the WhatsApp connect flow
+  // so `FB.login` executes directly inside the customer's click gesture without popup blocking.
+  useEffect(() => {
+    if (!isWhatsApp) return;
+
+    let cancelled = false;
+    if (isMetaFacebookSdkReady()) {
+      setSdkStatus('ready');
+      setSdkError(null);
+      return;
+    }
+
+    setSdkStatus('loading');
+    setSdkError(null);
+
+    loadMetaFacebookSdk()
+      .then(() => {
+        if (cancelled) return;
+        setSdkStatus('ready');
+        setSdkError(null);
+      })
+      .catch((err: any) => {
+        if (cancelled) return;
+        setSdkStatus('error');
+        setSdkError(
+          err?.message ||
+            'Unable to load the Meta JavaScript SDK. Please check your connection or tracker blocker.'
+        );
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isWhatsApp]);
+
+  // Clean up active Embedded Signup listener on unmount
+  useEffect(() => {
+    return () => {
+      activeSignupRef.current?.cancel();
+      activeSignupRef.current = null;
+    };
+  }, []);
+
+  const handleRetryLoadSdk = async () => {
+    setSdkStatus('loading');
+    setSdkError(null);
+    try {
+      await loadMetaFacebookSdk();
+      setSdkStatus('ready');
+    } catch (err: any) {
+      setSdkStatus('error');
+      setSdkError(
+        err?.message ||
+          'Unable to load the Meta JavaScript SDK. Please disable tracker blockers for facebook.net and retry.'
+      );
+    }
+  };
+
+  const handleLaunchWhatsAppEmbeddedSignup = async () => {
+    setWhatsAppError(null);
+
+    if (!workspaceId) {
+      const msg =
+        'No active workspace was found for your account. Please reload the page or check your Account Profile before connecting WhatsApp.';
+      setWhatsAppError(msg);
+      setWhatsAppPhase('error');
+      toast.error(msg);
+      return;
+    }
+
+    // Ensure Meta SDK is loaded before calling FB.login
+    if (!isMetaFacebookSdkReady()) {
+      setSdkStatus('loading');
+      try {
+        await loadMetaFacebookSdk();
+        setSdkStatus('ready');
+        setSdkError(null);
+      } catch (err: any) {
+        const msg =
+          err?.message ||
+          'Meta JavaScript SDK could not be loaded. Please try again.';
+        setSdkStatus('error');
+        setSdkError(msg);
+        setWhatsAppError(msg);
+        setWhatsAppPhase('error');
+        toast.error(msg);
+        return;
+      }
+    }
+
+    activeSignupRef.current?.cancel();
+    setWhatsAppPhase('awaiting_meta');
+
+    let handle: ActiveWhatsAppSignupHandle;
+    try {
+      handle = startWhatsAppEmbeddedSignup();
+      activeSignupRef.current = handle;
+    } catch (err: any) {
+      const msg =
+        err?.message ||
+        'Could not open Meta WhatsApp Embedded Signup. Please allow popups and try again.';
+      setWhatsAppError(msg);
+      setWhatsAppPhase('error');
+      toast.error(msg);
+      return;
+    }
+
+    try {
+      const metaResult = await handle.promise;
+      activeSignupRef.current = null;
+
+      // Immediately exchange the short-lived authorization code on the deployed Supabase backend
+      setWhatsAppPhase('verifying_backend');
+
+      const backendResult = await connectWhatsAppEmbeddedSignup({
+        code: metaResult.code,
+        workspaceId,
+        agentId: selectedAgentId || null,
+        wabaId: metaResult.waba_id,
+        phoneNumberId: metaResult.phone_number_id,
+        phoneNumber: metaResult.display_phone_number,
+        displayName: metaResult.business_name,
+      });
+
+      if (backendResult.success !== true) {
+        throw new Error('WhatsApp connection could not be verified by the server.');
+      }
+
+      const selectedAgentObj = agents.find((a) => a.id === selectedAgentId);
+      const enrichedConnection: ChannelConnection = {
+        ...backendResult.connection,
+        agent_id: backendResult.connection.agent_id ?? (selectedAgentId || null),
+        agents:
+          backendResult.connection.agents ||
+          (selectedAgentObj ? { name: selectedAgentObj.name } : undefined),
+      };
+
+      const finalResult: WhatsAppConnectResult = {
+        ...backendResult,
+        connection: enrichedConnection,
+      };
+
+      onConnectionCreated(enrichedConnection);
+      if (onRefreshConnections) {
+        await onRefreshConnections();
+      }
+
+      setWhatsAppConnectedResult(finalResult);
+      setWhatsAppPhase('connected');
+      setStep(2);
+
+      const label =
+        finalResult.displayName || finalResult.phoneNumber || 'WhatsApp Business';
+      toast.success(`Connected ${label} successfully!`);
+    } catch (err: any) {
+      activeSignupRef.current = null;
+
+      if (
+        err instanceof WhatsAppEmbeddedSignupError &&
+        err.code === 'cancelled'
+      ) {
+        setWhatsAppPhase('idle');
+        setWhatsAppError(err.message);
+        toast.info('WhatsApp signup was not completed.');
+        return;
+      }
+
+      const message =
+        err?.message ||
+        'Could not complete WhatsApp connection. Please try again.';
+      setWhatsAppPhase('error');
+      setWhatsAppError(message);
+      toast.error(message);
+    }
+  };
+
+  const handleCancelPendingSignup = () => {
+    activeSignupRef.current?.cancel();
+    activeSignupRef.current = null;
+    setWhatsAppPhase('idle');
+  };
+
+  // --- Non-WhatsApp channel handlers (Instagram, Messenger, TikTok, Call) ---
   const isMetaWindowStep =
-    channel.steps[step] === 'Confirm it in the secure Meta window' ||
-    (channel.key === 'whatsapp' && step === 1);
+    !isWhatsApp && channel.steps[step] === 'Confirm it in the secure Meta window';
 
   const handleMetaOAuthSuccess = (data: {
-    wabaId: string;
     businessName: string;
-    token: string;
-    phoneNumber?: string;
+    accountHandle?: string;
   }) => {
     setMetaOAuthConnected(true);
     setMetaOAuthData(data);
@@ -68,6 +301,23 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
   };
 
   const handleNext = () => {
+    if (isWhatsApp) {
+      if (step === 0) {
+        setStep(1);
+        return;
+      }
+      if (step === 1) {
+        if (whatsAppConnectedResult?.success) {
+          setStep(2);
+        } else {
+          void handleLaunchWhatsAppEmbeddedSignup();
+        }
+        return;
+      }
+      onNavigate('/dashboard');
+      return;
+    }
+
     if (step === 0 && !accountHandle.trim()) {
       toast.error('Please enter an account or phone number');
       return;
@@ -80,15 +330,14 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
     if (step < channel.steps.length - 1) {
       setStep(step + 1);
     } else {
-      handleFinish();
+      void handleFinishNonWhatsApp();
     }
   };
 
-  const handleFinish = async () => {
+  const handleFinishNonWhatsApp = async () => {
     setIsSubmitting(true);
 
     try {
-      // Create the channel connection
       const connRes = await apiFetch('/api/connections', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -103,7 +352,6 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
           comment_keywords: ['price', 'cost', 'hours', 'book'],
           always_on: true,
           meta_oauth_connected: metaOAuthConnected,
-          waba_id: metaOAuthData?.wabaId || 'WABA_882910398',
         }),
       });
 
@@ -122,11 +370,15 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
     }
   };
 
+  const selectedAgent = agents.find((a) => a.id === selectedAgentId);
+  const isWhatsAppBusy =
+    whatsAppPhase === 'awaiting_meta' || whatsAppPhase === 'verifying_backend';
+
   return (
     <div className="mx-auto max-w-2xl">
       <button
         onClick={() => onNavigate('/dashboard')}
-        className="text-sm text-muted-foreground hover:text-foreground transition-colors"
+        className="text-sm text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
       >
         ← All channels
       </button>
@@ -149,7 +401,7 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
                 : 'border-border text-muted-foreground/70'
             }`}
           >
-            {idx < step ? (
+            {idx < step || (isWhatsApp && idx === 2 && whatsAppConnectedResult?.success) ? (
               <Check className="size-3 text-primary" />
             ) : (
               <span>{idx + 1}</span>
@@ -161,334 +413,613 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
 
       {/* Step Content Card */}
       <div className="surface-card mt-6 p-7">
-        {step === 0 && (
-          <div className="space-y-4">
-            <h2 className="text-2xl font-medium tracking-tight text-foreground">
-              {channel.steps[0]}
-            </h2>
-            <p className="text-sm text-muted-foreground leading-relaxed">
-              {isMeta ? (
-                <>
-                  We open a secure {channel.name} window. You approve access there —
-                  your password never reaches us.
-                </>
-              ) : (
-                'Enter the business number your customers already call.'
-              )}
-            </p>
+        {/* ================= WHATSAPP REAL EMBEDDED SIGNUP FLOW ================= */}
+        {isWhatsApp ? (
+          <>
+            {step === 0 && (
+              <div className="space-y-5">
+                <div className="space-y-1.5">
+                  <h2 className="text-2xl font-medium tracking-tight text-foreground">
+                    {channel.steps[0]}
+                  </h2>
+                  <p className="text-sm text-muted-foreground leading-relaxed">
+                    Choose which AI agent will answer incoming WhatsApp messages. In the next step, you will select your official WhatsApp Business Account and phone number directly in Meta.
+                  </p>
+                </div>
 
-            <div className="space-y-2 pt-2">
-              <label htmlFor="account" className="text-xs font-medium text-foreground">
-                {channel.key === 'instagram'
-                  ? 'Instagram username'
-                  : channel.key === 'tiktok'
-                  ? 'TikTok username'
-                  : channel.key === 'messenger'
-                  ? 'Facebook Page name'
-                  : 'Business phone number'}
-              </label>
-              <input
-                id="account"
-                type="text"
-                value={accountHandle}
-                onChange={(e) => setAccountHandle(e.target.value)}
-                placeholder={
-                  channel.key === 'instagram' || channel.key === 'tiktok'
-                    ? '@yourbusiness'
-                    : channel.key === 'messenger'
-                    ? 'Your Business Page'
-                    : '+1 (555) 000-0000'
-                }
-                className="w-full rounded-lg border border-border bg-background px-3.5 py-2.5 text-sm text-foreground focus:border-primary focus:outline-none"
-              />
-            </div>
-          </div>
-        )}
-
-        {step === 1 && (
-          <div className="space-y-4">
-            <h2 className="text-2xl font-medium tracking-tight text-foreground">
-              {channel.steps[1]}
-            </h2>
-
-            {isMetaWindowStep ? (
-              <div className="space-y-4">
-                <p className="text-sm text-muted-foreground leading-relaxed">
-                  Authorize Zivofly directly in the secure Meta window to verify ownership of your WhatsApp Business number. No API keys or passwords required.
-                </p>
-
-                {!metaOAuthConnected ? (
-                  <div className="rounded-xl border border-border bg-secondary/30 p-5 space-y-4">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2.5">
-                        <div className="size-8 rounded-full bg-[#0866FF]/10 text-[#0866FF] flex items-center justify-center font-bold text-xs">
-                          M
+                {agents.length > 0 ? (
+                  <div className="space-y-2.5">
+                    {agents.map((ag) => (
+                      <label
+                        key={ag.id}
+                        className={`flex cursor-pointer items-center justify-between rounded-xl border p-3.5 transition-colors ${
+                          selectedAgentId === ag.id
+                            ? 'border-primary bg-accent'
+                            : 'border-border hover:bg-accent/40'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3">
+                          <input
+                            type="radio"
+                            name="whatsappAgent"
+                            checked={selectedAgentId === ag.id}
+                            onChange={() => setSelectedAgentId(ag.id)}
+                            className="size-4 accent-primary"
+                          />
+                          <span className="text-sm font-medium text-foreground">
+                            {ag.name}
+                          </span>
                         </div>
-                        <div>
-                          <h3 className="text-sm font-semibold text-foreground">
-                            Meta Embedded Signup (OAuth 2.0)
-                          </h3>
-                          <p className="text-xs text-muted-foreground">
-                            Official authorization window via Meta Platforms
-                          </p>
-                        </div>
-                      </div>
-                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-600 border border-amber-500/20">
-                        <Lock className="size-3" />
-                        Pending
-                      </span>
-                    </div>
-
-                    <div className="rounded-lg bg-background border border-border p-3 space-y-1.5 text-xs">
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">Number to verify:</span>
-                        <span className="font-medium text-foreground">{accountHandle || '+1 (305) 890-4421'}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">Permissions:</span>
-                        <span className="font-mono text-[11px] text-foreground">whatsapp_business_messaging</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">Token security:</span>
-                        <span className="text-foreground">256-bit encrypted handshake</span>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      id="open-meta-oauth-btn"
-                      onClick={() => setIsMetaOAuthModalOpen(true)}
-                      className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#0866FF] hover:bg-[#0055D6] py-3 px-4 text-sm font-semibold text-white shadow-sm transition-all cursor-pointer"
-                    >
-                      <span>Connect with Meta OAuth</span>
-                      <ExternalLink className="size-4" />
-                    </button>
-
-                    <p className="text-[11px] text-center text-muted-foreground">
-                      Clicking opens the secure Meta popup window to authorize your WhatsApp Business line.
-                    </p>
+                        <span className="text-xs text-muted-foreground line-clamp-1 max-w-[200px]">
+                          {ag.roleAndDuties}
+                        </span>
+                      </label>
+                    ))}
                   </div>
                 ) : (
-                  <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-5 space-y-4">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2.5">
-                        <div className="size-8 rounded-full bg-emerald-500/20 text-emerald-600 flex items-center justify-center">
-                          <CheckCircle2 className="size-5" />
-                        </div>
-                        <div>
-                          <h3 className="text-sm font-semibold text-foreground">
-                            Meta Account Connected
-                          </h3>
-                          <p className="text-xs text-muted-foreground">
-                            Verified via secure Meta OAuth dialog
-                          </p>
-                        </div>
-                      </div>
-                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-600 border border-emerald-500/20">
-                        <Check className="size-3" />
-                        Authorized
-                      </span>
-                    </div>
-
-                    <div className="rounded-lg bg-background/80 border border-emerald-500/20 p-3 space-y-1.5 text-xs">
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">Business:</span>
-                        <span className="font-medium text-foreground">
-                          {metaOAuthData?.businessName || 'Business Account'}
-                        </span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">WABA ID:</span>
-                        <span className="font-mono text-foreground">
-                          {metaOAuthData?.wabaId || 'Verified'}
-                        </span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">Verified Handle:</span>
-                        <span className="font-medium text-foreground">{accountHandle || 'Connected'}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">Meta Graph Status:</span>
-                        <span className="text-emerald-600 font-medium">OAuth 2.0 Token Active (v19.0)</span>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      id="reopen-meta-oauth-btn"
-                      onClick={() => setIsMetaOAuthModalOpen(true)}
-                      className="w-full flex items-center justify-center gap-2 rounded-xl border border-border bg-background hover:bg-accent py-2 px-3 text-xs font-medium text-foreground transition-colors cursor-pointer"
-                    >
-                      <RefreshCw className="size-3.5" />
-                      <span>Re-open Meta window or switch account</span>
-                    </button>
+                  <div className="rounded-xl border border-border bg-secondary/30 p-5 text-sm text-muted-foreground">
+                    No agents found in your workspace yet. You can still connect your WhatsApp Business number now and assign an agent later from channel settings.
                   </div>
                 )}
               </div>
-            ) : !isCall ? (
-              <div className="space-y-3 pt-2">
-                <p className="text-sm text-muted-foreground leading-relaxed">
-                  Choose what your agent may learn from. The more it knows, the better it
-                  sounds like you.
-                </p>
-                {[
-                  { key: 'bio', label: 'Profile and bio' },
-                  { key: 'posts', label: 'Posts and captions' },
-                  { key: 'messages', label: 'Previous conversations' },
-                ].map((item) => (
-                  <label
-                    key={item.key}
-                    className="flex cursor-pointer items-center gap-3 rounded-xl border border-border p-4 hover:bg-accent/40 transition-colors"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={trainingOptions[item.key as keyof typeof trainingOptions]}
-                      onChange={(e) =>
-                        setTrainingOptions((prev) => ({
-                          ...prev,
-                          [item.key]: e.target.checked,
-                        }))
-                      }
-                      className="size-4 rounded accent-primary"
-                    />
-                    <span className="text-sm text-foreground font-medium">
-                      {item.label}
-                    </span>
-                  </label>
-                ))}
-              </div>
-            ) : (
-              <p className="rounded-xl bg-secondary/60 p-4 text-sm text-muted-foreground">
-                We send a one-time verification to {accountHandle || 'your number'} to
-                confirm you own the line.
-              </p>
             )}
-          </div>
-        )}
 
-        {step === 2 && (
-          <div className="space-y-5">
-            <h2 className="text-2xl font-medium tracking-tight text-foreground">
-              {channel.steps[2]}
-            </h2>
+            {step === 1 && (
+              <div className="space-y-4">
+                <h2 className="text-2xl font-medium tracking-tight text-foreground">
+                  {channel.steps[1]}
+                </h2>
+                <p className="text-sm text-muted-foreground leading-relaxed">
+                  Launch Meta&apos;s official WhatsApp Embedded Signup window to authorize Zivofly and select your WhatsApp Business Account and phone number. Your Meta password and access tokens are never exposed to the browser.
+                </p>
 
-            {agents.length > 0 ? (
-              <div className="space-y-2.5">
-                {agents.map((ag) => (
-                  <label
-                    key={ag.id}
-                    className={`flex cursor-pointer items-center justify-between rounded-xl border p-3.5 transition-colors ${
-                      selectedAgentId === ag.id
-                        ? 'border-primary bg-accent'
-                        : 'border-border hover:bg-accent/40'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3">
-                      <input
-                        type="radio"
-                        name="existingAgent"
-                        checked={selectedAgentId === ag.id}
-                        onChange={() => setSelectedAgentId(ag.id)}
-                        className="size-4 accent-primary"
-                      />
-                      <span className="text-sm font-medium text-foreground">
-                        {ag.name}
+                <div className="rounded-xl border border-border bg-secondary/30 p-5 space-y-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5">
+                      <div className="size-8 rounded-full bg-[#0866FF]/10 text-[#0866FF] flex items-center justify-center font-bold text-xs shrink-0">
+                        M
+                      </div>
+                      <div>
+                        <h3 className="text-sm font-semibold text-foreground">
+                          Meta WhatsApp Embedded Signup
+                        </h3>
+                        <p className="text-xs text-muted-foreground">
+                          WhatsApp Business Cloud API authorization
+                        </p>
+                      </div>
+                    </div>
+
+                    {whatsAppPhase === 'verifying_backend' ||
+                    whatsAppPhase === 'awaiting_meta' ? (
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-500/10 px-2.5 py-1 text-xs font-medium text-blue-600 border border-blue-500/20">
+                        <Loader2 className="size-3 animate-spin" />
+                        {whatsAppPhase === 'verifying_backend'
+                          ? 'Verifying'
+                          : 'Waiting for Meta'}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-600 border border-amber-500/20">
+                        <Lock className="size-3" />
+                        Ready
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="rounded-lg bg-background border border-border p-3 space-y-1.5 text-xs">
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Assigned agent:</span>
+                      <span className="font-medium text-foreground">
+                        {selectedAgent?.name || 'No agent assigned'}
                       </span>
                     </div>
-                    <span className="text-xs text-muted-foreground line-clamp-1 max-w-[200px]">
-                      {ag.roleAndDuties}
-                    </span>
-                  </label>
-                ))}
-              </div>
-            ) : (
-              <div className="rounded-xl border border-border bg-secondary/30 p-5 text-sm text-muted-foreground">
-                No agents found in your account yet. You can continue connecting this channel now and assign an agent later from channel settings.
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Phone number:</span>
+                      <span className="text-foreground">
+                        Selected inside Meta Embedded Signup
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Token exchange:</span>
+                      <span className="text-foreground">
+                        Verified &amp; encrypted server-side
+                      </span>
+                    </div>
+                  </div>
+
+                  {sdkStatus === 'error' && sdkError && (
+                    <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-3.5 text-xs text-destructive space-y-2">
+                      <div className="flex items-start gap-2">
+                        <AlertCircle className="size-4 shrink-0 mt-0.5" />
+                        <p className="leading-relaxed">{sdkError}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleRetryLoadSdk()}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-destructive/30 bg-background px-3 py-1.5 text-xs font-medium text-foreground hover:bg-accent transition-colors cursor-pointer"
+                      >
+                        <RefreshCw className="size-3" />
+                        <span>Retry loading Meta SDK</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {whatsAppError && (
+                    <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-3.5 text-xs text-destructive flex items-start gap-2">
+                      <AlertCircle className="size-4 shrink-0 mt-0.5" />
+                      <p className="leading-relaxed">{whatsAppError}</p>
+                    </div>
+                  )}
+
+                  {whatsAppPhase === 'awaiting_meta' && (
+                    <div className="rounded-xl border border-border bg-background p-4 text-xs text-muted-foreground space-y-3">
+                      <div className="flex items-center gap-2.5 text-foreground font-medium">
+                        <Loader2 className="size-4 animate-spin text-[#0866FF] shrink-0" />
+                        <span>Complete signup in the Meta popup window</span>
+                      </div>
+                      <p className="leading-relaxed">
+                        Sign in with Facebook, select or create your WhatsApp Business Account, and confirm your WhatsApp phone number. This page will automatically verify and connect once Meta finishes.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={handleCancelPendingSignup}
+                        className="text-xs font-medium text-muted-foreground hover:text-foreground underline cursor-pointer"
+                      >
+                        Cancel waiting
+                      </button>
+                    </div>
+                  )}
+
+                  {whatsAppPhase === 'verifying_backend' && (
+                    <div className="rounded-xl border border-blue-500/20 bg-blue-500/5 p-4 text-xs text-muted-foreground space-y-2">
+                      <div className="flex items-center gap-2.5 text-foreground font-medium">
+                        <Loader2 className="size-4 animate-spin text-[#0866FF] shrink-0" />
+                        <span>Verifying your WhatsApp Business Account…</span>
+                      </div>
+                      <p className="leading-relaxed">
+                        Exchanging your authorization code, verifying your WABA and phone number, subscribing webhooks, and saving your workspace connection securely.
+                      </p>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    id="connect-whatsapp-meta-btn"
+                    disabled={isWhatsAppBusy || sdkStatus === 'loading'}
+                    onClick={() => void handleLaunchWhatsAppEmbeddedSignup()}
+                    className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#0866FF] hover:bg-[#0055D6] py-3 px-4 text-sm font-semibold text-white shadow-sm transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                  >
+                    {sdkStatus === 'loading' ? (
+                      <>
+                        <Loader2 className="size-4 animate-spin" />
+                        <span>Loading Meta SDK…</span>
+                      </>
+                    ) : whatsAppPhase === 'awaiting_meta' ? (
+                      <>
+                        <Loader2 className="size-4 animate-spin" />
+                        <span>Waiting for Meta Signup…</span>
+                      </>
+                    ) : whatsAppPhase === 'verifying_backend' ? (
+                      <>
+                        <Loader2 className="size-4 animate-spin" />
+                        <span>Connecting WhatsApp…</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>
+                          {whatsAppError
+                            ? 'Retry WhatsApp Embedded Signup'
+                            : 'Connect WhatsApp with Meta'}
+                        </span>
+                        <ExternalLink className="size-4" />
+                      </>
+                    )}
+                  </button>
+
+                  <p className="text-[11px] text-center text-muted-foreground">
+                    Clicking opens Meta&apos;s official WhatsApp Embedded Signup popup. Please allow popups if prompted.
+                  </p>
+                </div>
               </div>
             )}
-          </div>
-        )}
 
-        {step === 3 && (
-          <div className="space-y-5">
-            <h2 className="text-2xl font-medium tracking-tight text-foreground">
-              {channel.steps[3]}
-            </h2>
-            <p className="text-sm text-muted-foreground leading-relaxed">
-              Ready to go live. Your AI agent will be connected to your account and
-              ready to assist customers around the clock.
-            </p>
-
-            <div className="rounded-xl border border-border bg-secondary/40 p-4 space-y-2 text-sm">
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Channel:</span>
-                <span className="font-medium text-foreground">{channel.name}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Account handle:</span>
-                <span className="font-medium text-foreground">{accountHandle}</span>
-              </div>
-              {metaOAuthConnected && (
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Meta OAuth:</span>
-                  <span className="font-medium text-emerald-600 flex items-center gap-1">
-                    <Check className="size-3" />
-                    Verified ({metaOAuthData?.wabaId || 'WABA_882910398'})
+            {step === 2 && whatsAppConnectedResult?.success && (
+              <div className="space-y-5">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="size-10 rounded-full bg-emerald-500/15 text-emerald-600 flex items-center justify-center shrink-0">
+                      <CheckCircle2 className="size-6" />
+                    </div>
+                    <div>
+                      <h2 className="text-2xl font-medium tracking-tight text-foreground">
+                        WhatsApp Connected
+                      </h2>
+                      <p className="text-xs text-muted-foreground">
+                        Verified and linked to your workspace via Meta Cloud API
+                      </p>
+                    </div>
+                  </div>
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-600 border border-emerald-500/20">
+                    <span className="size-1.5 rounded-full bg-emerald-500" />
+                    Connected
                   </span>
                 </div>
-              )}
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Selected agent:</span>
-                <span className="font-medium text-foreground">
-                  {agents.find((a) => a.id === selectedAgentId)?.name || 'No agent assigned'}
-                </span>
+
+                <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-5 space-y-2.5 text-sm">
+                  <div className="flex justify-between gap-4">
+                    <span className="text-muted-foreground">Channel:</span>
+                    <span className="font-medium text-foreground">WhatsApp</span>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <span className="text-muted-foreground">Business name:</span>
+                    <span className="font-medium text-foreground">
+                      {whatsAppConnectedResult.displayName ||
+                        whatsAppConnectedResult.connection.display_name}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <span className="text-muted-foreground">WhatsApp number:</span>
+                    <span className="font-medium text-foreground">
+                      {whatsAppConnectedResult.phoneNumber ||
+                        whatsAppConnectedResult.connection.handle ||
+                        'Connected'}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <span className="text-muted-foreground">Status:</span>
+                    <span className="font-medium text-emerald-600">Connected</span>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <span className="text-muted-foreground">Selected AI agent:</span>
+                    <span className="font-medium text-foreground">
+                      {whatsAppConnectedResult.connection.agents?.name ||
+                        selectedAgent?.name ||
+                        'No agent assigned'}
+                    </span>
+                  </div>
+                </div>
               </div>
-            </div>
-          </div>
+            )}
+          </>
+        ) : (
+          /* ================= EXISTING NON-WHATSAPP CHANNELS (INSTAGRAM, MESSENGER, TIKTOK, CALL) ================= */
+          <>
+            {step === 0 && (
+              <div className="space-y-4">
+                <h2 className="text-2xl font-medium tracking-tight text-foreground">
+                  {channel.steps[0]}
+                </h2>
+                <p className="text-sm text-muted-foreground leading-relaxed">
+                  {isMeta ? (
+                    <>
+                      We open a secure {channel.name} window. You approve access there —
+                      your password never reaches us.
+                    </>
+                  ) : (
+                    'Enter the business number your customers already call.'
+                  )}
+                </p>
+
+                <div className="space-y-2 pt-2">
+                  <label htmlFor="account" className="text-xs font-medium text-foreground">
+                    {channel.key === 'instagram'
+                      ? 'Instagram username'
+                      : channel.key === 'tiktok'
+                      ? 'TikTok username'
+                      : channel.key === 'messenger'
+                      ? 'Facebook Page name'
+                      : 'Business phone number'}
+                  </label>
+                  <input
+                    id="account"
+                    type="text"
+                    value={accountHandle}
+                    onChange={(e) => setAccountHandle(e.target.value)}
+                    placeholder={
+                      channel.key === 'instagram' || channel.key === 'tiktok'
+                        ? '@yourbusiness'
+                        : channel.key === 'messenger'
+                        ? 'Your Business Page'
+                        : '+1 (555) 000-0000'
+                    }
+                    className="w-full rounded-lg border border-border bg-background px-3.5 py-2.5 text-sm text-foreground focus:border-primary focus:outline-none"
+                  />
+                </div>
+              </div>
+            )}
+
+            {step === 1 && (
+              <div className="space-y-4">
+                <h2 className="text-2xl font-medium tracking-tight text-foreground">
+                  {channel.steps[1]}
+                </h2>
+
+                {isMetaWindowStep ? (
+                  <div className="space-y-4">
+                    <p className="text-sm text-muted-foreground leading-relaxed">
+                      Authorize Zivofly directly in the secure Meta window to connect your account. No API keys or passwords required.
+                    </p>
+
+                    {!metaOAuthConnected ? (
+                      <div className="rounded-xl border border-border bg-secondary/30 p-5 space-y-4">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2.5">
+                            <div className="size-8 rounded-full bg-[#0866FF]/10 text-[#0866FF] flex items-center justify-center font-bold text-xs">
+                              M
+                            </div>
+                            <div>
+                              <h3 className="text-sm font-semibold text-foreground">
+                                Meta Authorization (OAuth 2.0)
+                              </h3>
+                              <p className="text-xs text-muted-foreground">
+                                Official authorization window via Meta Platforms
+                              </p>
+                            </div>
+                          </div>
+                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-600 border border-amber-500/20">
+                            <Lock className="size-3" />
+                            Pending
+                          </span>
+                        </div>
+
+                        <button
+                          type="button"
+                          id="open-meta-oauth-btn"
+                          onClick={() => setIsMetaOAuthModalOpen(true)}
+                          className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#0866FF] hover:bg-[#0055D6] py-3 px-4 text-sm font-semibold text-white shadow-sm transition-all cursor-pointer"
+                        >
+                          <span>Connect with Meta OAuth</span>
+                          <ExternalLink className="size-4" />
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-5 space-y-4">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2.5">
+                            <div className="size-8 rounded-full bg-emerald-500/20 text-emerald-600 flex items-center justify-center">
+                              <CheckCircle2 className="size-5" />
+                            </div>
+                            <div>
+                              <h3 className="text-sm font-semibold text-foreground">
+                                Meta Account Connected
+                              </h3>
+                              <p className="text-xs text-muted-foreground">
+                                Verified via secure Meta OAuth dialog
+                              </p>
+                            </div>
+                          </div>
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-600 border border-emerald-500/20">
+                            <Check className="size-3" />
+                            Authorized
+                          </span>
+                        </div>
+
+                        <div className="rounded-lg bg-background/80 border border-emerald-500/20 p-3 space-y-1.5 text-xs">
+                          <div className="flex justify-between">
+                            <span className="text-muted-foreground">Business:</span>
+                            <span className="font-medium text-foreground">
+                              {metaOAuthData?.businessName || 'Business Account'}
+                            </span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-muted-foreground">Verified Handle:</span>
+                            <span className="font-medium text-foreground">
+                              {accountHandle || 'Connected'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          id="reopen-meta-oauth-btn"
+                          onClick={() => setIsMetaOAuthModalOpen(true)}
+                          className="w-full flex items-center justify-center gap-2 rounded-xl border border-border bg-background hover:bg-accent py-2 px-3 text-xs font-medium text-foreground transition-colors cursor-pointer"
+                        >
+                          <RefreshCw className="size-3.5" />
+                          <span>Re-open Meta window or switch account</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ) : !isCall ? (
+                  <div className="space-y-3 pt-2">
+                    <p className="text-sm text-muted-foreground leading-relaxed">
+                      Choose what your agent may learn from. The more it knows, the better it
+                      sounds like you.
+                    </p>
+                    {[
+                      { key: 'bio', label: 'Profile and bio' },
+                      { key: 'posts', label: 'Posts and captions' },
+                      { key: 'messages', label: 'Previous conversations' },
+                    ].map((item) => (
+                      <label
+                        key={item.key}
+                        className="flex cursor-pointer items-center gap-3 rounded-xl border border-border p-4 hover:bg-accent/40 transition-colors"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={trainingOptions[item.key as keyof typeof trainingOptions]}
+                          onChange={(e) =>
+                            setTrainingOptions((prev) => ({
+                              ...prev,
+                              [item.key]: e.target.checked,
+                            }))
+                          }
+                          className="size-4 rounded accent-primary"
+                        />
+                        <span className="text-sm text-foreground font-medium">
+                          {item.label}
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="rounded-xl bg-secondary/60 p-4 text-sm text-muted-foreground">
+                    We send a one-time verification to {accountHandle || 'your number'} to
+                    confirm you own the line.
+                  </p>
+                )}
+              </div>
+            )}
+
+            {step === 2 && (
+              <div className="space-y-5">
+                <h2 className="text-2xl font-medium tracking-tight text-foreground">
+                  {channel.steps[2]}
+                </h2>
+
+                {agents.length > 0 ? (
+                  <div className="space-y-2.5">
+                    {agents.map((ag) => (
+                      <label
+                        key={ag.id}
+                        className={`flex cursor-pointer items-center justify-between rounded-xl border p-3.5 transition-colors ${
+                          selectedAgentId === ag.id
+                            ? 'border-primary bg-accent'
+                            : 'border-border hover:bg-accent/40'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3">
+                          <input
+                            type="radio"
+                            name="existingAgent"
+                            checked={selectedAgentId === ag.id}
+                            onChange={() => setSelectedAgentId(ag.id)}
+                            className="size-4 accent-primary"
+                          />
+                          <span className="text-sm font-medium text-foreground">
+                            {ag.name}
+                          </span>
+                        </div>
+                        <span className="text-xs text-muted-foreground line-clamp-1 max-w-[200px]">
+                          {ag.roleAndDuties}
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-border bg-secondary/30 p-5 text-sm text-muted-foreground">
+                    No agents found in your account yet. You can continue connecting this channel now and assign an agent later from channel settings.
+                  </div>
+                )}
+              </div>
+            )}
+
+            {step === 3 && (
+              <div className="space-y-5">
+                <h2 className="text-2xl font-medium tracking-tight text-foreground">
+                  {channel.steps[3]}
+                </h2>
+                <p className="text-sm text-muted-foreground leading-relaxed">
+                  Ready to go live. Your AI agent will be connected to your account and
+                  ready to assist customers around the clock.
+                </p>
+
+                <div className="rounded-xl border border-border bg-secondary/40 p-4 space-y-2 text-sm">
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Channel:</span>
+                    <span className="font-medium text-foreground">{channel.name}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Account handle:</span>
+                    <span className="font-medium text-foreground">{accountHandle}</span>
+                  </div>
+                  {metaOAuthConnected && (
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Meta OAuth:</span>
+                      <span className="font-medium text-emerald-600 flex items-center gap-1">
+                        <Check className="size-3" />
+                        Verified
+                      </span>
+                    </div>
+                  )}
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Selected agent:</span>
+                    <span className="font-medium text-foreground">
+                      {selectedAgent?.name || 'No agent assigned'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+          </>
         )}
 
         {/* Action Buttons */}
         <div className="mt-8 flex items-center justify-between border-t border-border pt-5">
-          {step > 0 ? (
-            <button
-              type="button"
-              onClick={() => setStep(step - 1)}
-              className="rounded-lg border border-border px-4 py-2 text-sm text-foreground hover:bg-accent transition-colors"
-            >
-              Back
-            </button>
-          ) : (
-            <div />
-          )}
+          {isWhatsApp && step === 2 && whatsAppConnectedResult?.success ? (
+            <>
+              {whatsAppConnectedResult.connection.id ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onNavigate(`/channels/${whatsAppConnectedResult.connection.id}`)
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-border px-4 py-2 text-sm text-foreground hover:bg-accent transition-colors cursor-pointer"
+                >
+                  <Settings className="size-3.5" />
+                  <span>Channel settings</span>
+                </button>
+              ) : (
+                <div />
+              )}
 
-          <button
-            type="button"
-            disabled={isSubmitting}
-            onClick={handleNext}
-            className="rounded-lg bg-primary px-5 py-2 text-sm font-medium text-primary-foreground hover:opacity-95 transition-opacity disabled:opacity-50"
-          >
-            {isSubmitting
-              ? 'Connecting…'
-              : step === channel.steps.length - 1
-              ? 'Finish and go live'
-              : 'Continue'}
-          </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('/dashboard')}
+                className="rounded-lg bg-primary px-5 py-2 text-sm font-medium text-primary-foreground hover:opacity-95 transition-opacity cursor-pointer"
+              >
+                Go to Dashboard
+              </button>
+            </>
+          ) : (
+            <>
+              {step > 0 ? (
+                <button
+                  type="button"
+                  disabled={isWhatsAppBusy}
+                  onClick={() => {
+                    if (isWhatsApp) {
+                      setWhatsAppError(null);
+                    }
+                    setStep(step - 1);
+                  }}
+                  className="rounded-lg border border-border px-4 py-2 text-sm text-foreground hover:bg-accent transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  Back
+                </button>
+              ) : (
+                <div />
+              )}
+
+              {!(isWhatsApp && step === 1) && (
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={handleNext}
+                  className="rounded-lg bg-primary px-5 py-2 text-sm font-medium text-primary-foreground hover:opacity-95 transition-opacity disabled:opacity-50 cursor-pointer"
+                >
+                  {isSubmitting
+                    ? 'Connecting…'
+                    : step === channel.steps.length - 1
+                    ? 'Finish and go live'
+                    : 'Continue'}
+                </button>
+              )}
+            </>
+          )}
         </div>
       </div>
 
-      <MetaOAuthModal
-        isOpen={isMetaOAuthModalOpen}
-        onClose={() => setIsMetaOAuthModalOpen(false)}
-        platform={
-          channel.key === 'whatsapp'
-            ? 'whatsapp'
-            : channel.key === 'instagram'
-            ? 'instagram'
-            : 'messenger'
-        }
-        accountHandle={accountHandle}
-        onOAuthSuccess={handleMetaOAuthSuccess}
-      />
+      {/* MetaOAuthModal only for Instagram and Messenger */}
+      {!isWhatsApp && (channel.key === 'instagram' || channel.key === 'messenger') && (
+        <MetaOAuthModal
+          isOpen={isMetaOAuthModalOpen}
+          onClose={() => setIsMetaOAuthModalOpen(false)}
+          platform={channel.key}
+          accountHandle={accountHandle}
+          onOAuthSuccess={handleMetaOAuthSuccess}
+        />
+      )}
     </div>
   );
 };

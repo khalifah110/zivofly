@@ -397,6 +397,26 @@ function AppContent() {
     setConnections((prev) => [newConn, ...prev.filter((c) => c.id !== newConn.id)]);
   };
 
+  const refreshConnections = async () => {
+    try {
+      const connRes = await apiFetch('/api/connections');
+      if (connRes.ok) {
+        const ct = connRes.headers.get('content-type');
+        if (ct?.includes('application/json')) {
+          const cData = await connRes.json();
+          const list = Array.isArray(cData.data)
+            ? cData.data
+            : Array.isArray(cData.connections)
+            ? cData.connections
+            : [];
+          setConnections(list);
+        }
+      }
+    } catch (err) {
+      console.warn('Failed to refresh channel connections', err);
+    }
+  };
+
   const handleConnectionUpdated = (updated: ChannelConnection) => {
     setConnections((prev) =>
       prev.map((c) => (c.id === updated.id ? updated : c))
@@ -575,8 +595,10 @@ function AppContent() {
         <ConnectChannelPage
           channelKey={channelKey}
           agents={agents}
+          workspaceId={activeWorkspace?.id || null}
           onNavigate={navigate}
           onConnectionCreated={handleConnectionCreated}
+          onRefreshConnections={refreshConnections}
         />
       );
     }

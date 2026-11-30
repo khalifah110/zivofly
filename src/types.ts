@@ -528,11 +528,15 @@ export interface Conversation {
 export interface ChannelConnection {
   id: string;
   user_id: string;
+  workspace_id?: string;
   agent_id: string | null;
   channel: PlatformType;
   display_name: string;
   handle: string;
   status: 'connected' | 'disconnected';
+  waba_id?: string | null;
+  phone_number_id?: string | null;
+  phone_number?: string | null;
   reply_dms: boolean;
   reply_comments: boolean;
   reply_tags: boolean;
@@ -545,6 +549,25 @@ export interface ChannelConnection {
   timezone: string;
   created_at: string;
   agents?: { name: string };
+}
+
+export interface WhatsAppConnectParams {
+  code: string;
+  workspaceId: string;
+  agentId: string | null;
+  wabaId: string;
+  phoneNumberId: string;
+  phoneNumber?: string;
+  displayName?: string;
+}
+
+export interface WhatsAppConnectResult {
+  success: true;
+  connection: ChannelConnection;
+  displayName: string;
+  phoneNumber: string;
+  wabaId?: string | null;
+  phoneNumberId?: string | null;
 }
 
 export interface WebhookEventPayload {

@@ -1183,8 +1183,8 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
     return jsonResponse({ conversation: conv, message: newMsg });
   }
 
-  // Meta / Channel Setup Modals
-  if (pathname === '/api/meta/oauth/connect' || pathname === '/api/meta/whatsapp/setup' || pathname === '/api/meta/call/setup') {
+  // Meta / Channel Setup Modals (Instagram, Messenger, Call)
+  if (pathname === '/api/meta/oauth/connect' || pathname === '/api/meta/call/setup') {
     return jsonResponse({
       success: true,
       connected: true,

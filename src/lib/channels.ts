@@ -18,10 +18,9 @@ export const CHANNELS: Record<string, ChannelMeta> = {
     bgLightClass: 'bg-emerald-500/10 text-emerald-700 border-emerald-500/20',
     borderColorClass: 'border-emerald-500/30',
     steps: [
-      'Choose your business number',
-      'Confirm it in the secure Meta window',
       'Pick your agent',
-      'Go live'
+      'Connect with Meta',
+      'Connected'
     ],
     supportsComments: false
   },

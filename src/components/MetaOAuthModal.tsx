@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Agent, PlatformType } from '../types';
+import { Agent } from '../types';
 import { apiFetch } from '../lib/api';
 import {
   ShieldCheck,
@@ -9,25 +9,20 @@ import {
   Facebook,
   Database,
   ArrowRight,
-  Sparkles,
   X,
   Loader2,
-  Phone,
-  MessageSquare,
 } from 'lucide-react';
 
 interface MetaOAuthModalProps {
   isOpen: boolean;
   onClose: () => void;
-  platform: 'instagram' | 'messenger' | 'whatsapp';
+  platform: 'instagram' | 'messenger';
   agent?: Agent;
   accountHandle?: string;
   onConnected?: (updatedAgent: Agent) => void;
   onOAuthSuccess?: (metaData: {
-    wabaId: string;
     businessName: string;
-    token: string;
-    phoneNumber?: string;
+    accountHandle?: string;
   }) => void;
 }
 
@@ -49,52 +44,24 @@ export const MetaOAuthModal: React.FC<MetaOAuthModalProps> = ({
   if (!isOpen) return null;
 
   const isInstagram = platform === 'instagram';
-  const isWhatsApp = platform === 'whatsapp';
-  const platformName = isInstagram
-    ? 'Instagram'
-    : isWhatsApp
-    ? 'WhatsApp Business'
-    : 'Facebook Messenger';
+  const platformName = isInstagram ? 'Instagram' : 'Facebook Messenger';
 
   const handleStartOAuth = async () => {
     setConnectingStep('authorizing');
-    setProgressStatus(
-      isWhatsApp
-        ? 'Requesting secure Meta OAuth 2.0 authorization code...'
-        : 'Requesting secure Meta OAuth 2.0 token...'
-    );
+    setProgressStatus('Requesting secure Meta OAuth 2.0 authorization...');
 
     await new Promise((r) => setTimeout(r, 800));
     setConnectingStep('syncing');
-    setProgressStatus(
-      isWhatsApp
-        ? 'Verifying WhatsApp Business Account (WABA) & phone line...'
-        : 'Connecting official Meta Graph API & fetching profile...'
-    );
+    setProgressStatus('Connecting official Meta Graph API & fetching profile...');
 
-    if (allowTraining && !isWhatsApp) {
+    if (allowTraining) {
       await new Promise((r) => setTimeout(r, 900));
       setProgressStatus('Ingesting Bio, recent posts & past DM FAQs into Vector Store...');
       await new Promise((r) => setTimeout(r, 800));
-    } else if (isWhatsApp) {
-      await new Promise((r) => setTimeout(r, 800));
-      setProgressStatus('Subscribing Meta Cloud API webhooks & configuring token exchange...');
-      await new Promise((r) => setTimeout(r, 700));
     }
 
     try {
-      if (isWhatsApp) {
-        await apiFetch('/api/meta/whatsapp/setup', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            agentId: agent?.id,
-            phoneNumber: accountHandle || '',
-            businessName: agent?.name ? `${agent.name} Workspace` : 'Business Account',
-            wabaId: `WABA_${Date.now()}`,
-          }),
-        });
-      } else if (agent) {
+      if (agent) {
         const res = await apiFetch('/api/meta/oauth/connect', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -111,17 +78,11 @@ export const MetaOAuthModal: React.FC<MetaOAuthModalProps> = ({
       }
 
       setConnectingStep('completed');
-      setProgressStatus(
-        isWhatsApp
-          ? 'WhatsApp Business Account verified & authorized via Meta OAuth!'
-          : 'Connected successfully! AI agent is ready.'
-      );
+      setProgressStatus('Connected successfully! AI agent is ready.');
 
       onOAuthSuccess?.({
-        wabaId: `WABA_${Date.now()}`,
         businessName: agent?.name ? `${agent.name} Workspace` : 'Business Account',
-        token: `meta_oauth_tok_${Date.now()}`,
-        phoneNumber: accountHandle || '',
+        accountHandle: accountHandle || '',
       });
 
       setTimeout(() => {
@@ -144,7 +105,9 @@ export const MetaOAuthModal: React.FC<MetaOAuthModalProps> = ({
               <Lock className="w-3 h-3 text-emerald-500 shrink-0" />
               <span>https://www.facebook.com/v19.0/dialog/oauth</span>
             </span>
-            <span className="text-[10px] text-muted-foreground hidden sm:inline">Meta Platforms, Inc. [US]</span>
+            <span className="text-[10px] text-muted-foreground hidden sm:inline">
+              Meta Platforms, Inc. [US]
+            </span>
           </div>
           <button
             id="meta-oauth-close-top-btn"
@@ -161,18 +124,16 @@ export const MetaOAuthModal: React.FC<MetaOAuthModalProps> = ({
             <div className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center">
               {isInstagram ? (
                 <Instagram className="w-5 h-5 text-white" />
-              ) : isWhatsApp ? (
-                <Phone className="w-5 h-5 text-white" />
               ) : (
                 <Facebook className="w-5 h-5 text-white" />
               )}
             </div>
             <div>
               <h3 className="text-sm font-semibold tracking-wide text-white">
-                {isWhatsApp ? 'Meta WhatsApp Embedded Signup' : 'Meta for Developers'}
+                Meta for Developers
               </h3>
               <p className="text-[11px] text-white/80">
-                {isWhatsApp ? 'Official Cloud API OAuth Authorization' : 'Official Graph API Authorization'}
+                Official Graph API Authorization
               </p>
             </div>
           </div>
@@ -198,7 +159,7 @@ export const MetaOAuthModal: React.FC<MetaOAuthModalProps> = ({
                 </p>
               </div>
 
-              {/* Profile Card Mock */}
+              {/* Account Preview Card */}
               <div className="p-3.5 rounded-xl bg-card border border-border flex items-center gap-3">
                 <img
                   src="https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=128&q=80"
@@ -215,53 +176,35 @@ export const MetaOAuthModal: React.FC<MetaOAuthModalProps> = ({
                   <p className="text-xs text-muted-foreground">
                     {isInstagram
                       ? `${accountHandle || '@your_brand'} · Ready to link`
-                      : isWhatsApp
-                      ? `${accountHandle || 'Verified Number'} · WABA Service`
                       : 'Verified Business Page'}
                   </p>
                 </div>
               </div>
 
-              {/* Training / WhatsApp Messaging Card */}
-              {!isWhatsApp ? (
-                <div className="p-4 rounded-xl border border-blue-500/20 bg-blue-500/10 space-y-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex gap-2.5">
-                      <Database className="w-4 h-4 text-blue-500 mt-0.5 shrink-0" />
-                      <div>
-                        <h4 className="text-xs font-bold text-foreground">
-                          Vector Knowledge Ingestion (RAG)
-                        </h4>
-                        <p className="text-[11px] text-muted-foreground leading-relaxed mt-0.5">
-                          Allow Zivofly AI to automatically ingest your account <strong>Bio</strong>,{' '}
-                          <strong>recent posts & announcements</strong>, and <strong>sample past inquiries</strong> into an encrypted vector database to train your agent.
-                        </p>
-                      </div>
-                    </div>
-                    <input
-                      type="checkbox"
-                      id="allowTraining"
-                      checked={allowTraining}
-                      onChange={(e) => setAllowTraining(e.target.checked)}
-                      className="w-4 h-4 mt-1 accent-blue-600 rounded cursor-pointer"
-                    />
-                  </div>
-                </div>
-              ) : (
-                <div className="p-4 rounded-xl border border-emerald-500/20 bg-emerald-500/10 space-y-2">
-                  <div className="flex items-start gap-2.5">
-                    <MessageSquare className="w-4 h-4 text-emerald-500 mt-0.5 shrink-0" />
+              {/* Training Option Card */}
+              <div className="p-4 rounded-xl border border-blue-500/20 bg-blue-500/10 space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex gap-2.5">
+                    <Database className="w-4 h-4 text-blue-500 mt-0.5 shrink-0" />
                     <div>
                       <h4 className="text-xs font-bold text-foreground">
-                        WhatsApp Business Cloud API Messaging
+                        Vector Knowledge Ingestion (RAG)
                       </h4>
                       <p className="text-[11px] text-muted-foreground leading-relaxed mt-0.5">
-                        Authorizes Zivofly to receive incoming customer messages and send automated AI responses on <strong>{accountHandle || 'your business phone'}</strong>.
+                        Allow Zivofly AI to automatically ingest your account <strong>Bio</strong>,{' '}
+                        <strong>recent posts &amp; announcements</strong>, and <strong>sample past inquiries</strong> into an encrypted vector database to train your agent.
                       </p>
                     </div>
                   </div>
+                  <input
+                    type="checkbox"
+                    id="allowTraining"
+                    checked={allowTraining}
+                    onChange={(e) => setAllowTraining(e.target.checked)}
+                    className="w-4 h-4 mt-1 accent-blue-600 rounded cursor-pointer"
+                  />
                 </div>
-              )}
+              </div>
 
               {/* Security Details */}
               <div className="space-y-1.5 text-[11px] text-muted-foreground bg-muted p-3 rounded-xl border border-border">
@@ -271,9 +214,7 @@ export const MetaOAuthModal: React.FC<MetaOAuthModalProps> = ({
                 </div>
                 <p className="font-mono text-[10px] text-muted-foreground">
                   •{' '}
-                  {isWhatsApp
-                    ? 'whatsapp_business_management, whatsapp_business_messaging, business_management'
-                    : isInstagram
+                  {isInstagram
                     ? 'instagram_basic, instagram_manage_messages, instagram_manage_comments'
                     : 'pages_messaging, pages_show_list, pages_read_engagement'}
                 </p>
@@ -296,7 +237,7 @@ export const MetaOAuthModal: React.FC<MetaOAuthModalProps> = ({
                   onClick={handleStartOAuth}
                   className="flex-1 py-2.5 px-4 text-xs font-semibold text-white bg-[#0866FF] hover:bg-blue-600 rounded-xl shadow-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
                 >
-                  <span>Authorize & Connect</span>
+                  <span>Authorize &amp; Connect</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
               </div>
@@ -315,7 +256,9 @@ export const MetaOAuthModal: React.FC<MetaOAuthModalProps> = ({
               </div>
               <div className="space-y-1">
                 <h3 className="text-sm font-bold text-foreground">
-                  {connectingStep === 'completed' ? 'Connected Successfully!' : 'Configuring Meta Integration'}
+                  {connectingStep === 'completed'
+                    ? 'Connected Successfully!'
+                    : 'Configuring Meta Integration'}
                 </h3>
                 <p className="text-xs text-muted-foreground animate-pulse">{progressStatus}</p>
               </div>

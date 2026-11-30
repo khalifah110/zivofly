@@ -22,6 +22,8 @@ import {
   AgentSheetTabsResult,
   ClassifiedGoogleSheetTabError,
   OwnerWorkspace,
+  WhatsAppConnectParams,
+  WhatsAppConnectResult,
 } from '../types';
 import { isCorruptedDocxText } from './fileTextExtractor';
 
@@ -537,14 +539,37 @@ export function mapSupabaseAgentToFrontend(row: any, docRows: any[] = [], userId
  * Helper to map Supabase 'channel_connections' row to frontend ChannelConnection model
  */
 export function mapSupabaseConnectionToFrontend(row: any, userId = ''): ChannelConnection {
+  const resolvedHandle =
+    row.handle ||
+    row.phone_number ||
+    row.display_phone_number ||
+    '';
+  const resolvedDisplayName =
+    row.display_name ||
+    row.business_name ||
+    row.verified_name ||
+    (row.channel === 'whatsapp' && resolvedHandle
+      ? resolvedHandle
+      : `${row.channel || 'whatsapp'} Connection`);
+
+  const rawStatus = typeof row.status === 'string' ? row.status.toLowerCase() : 'connected';
+  const normalizedStatus: 'connected' | 'disconnected' =
+    rawStatus === 'disconnected' || rawStatus === 'inactive' || rawStatus === 'revoked'
+      ? 'disconnected'
+      : 'connected';
+
   return {
     id: row.id,
     user_id: userId || row.workspace_id || '',
+    workspace_id: row.workspace_id || undefined,
     agent_id: row.agent_id || null,
-    channel: row.channel,
-    display_name: row.display_name || row.business_name || `${row.channel} Connection`,
-    handle: row.handle || '',
-    status: row.status || 'connected',
+    channel: row.channel || 'whatsapp',
+    display_name: resolvedDisplayName,
+    handle: resolvedHandle,
+    status: normalizedStatus,
+    waba_id: row.waba_id || row.whatsapp_business_account_id || null,
+    phone_number_id: row.phone_number_id || null,
+    phone_number: row.phone_number || row.display_phone_number || resolvedHandle || null,
     reply_dms: row.reply_dms ?? true,
     reply_comments: row.reply_comments ?? false,
     reply_tags: row.reply_tags ?? false,
@@ -1747,6 +1772,205 @@ export async function deleteSupabaseConnection(connId: string): Promise<void> {
 
   const { error } = await supabase.from('channel_connections').delete().eq('id', connId);
   if (error) throw error;
+}
+
+/**
+ * Extracts a clear, user-facing error message from a Supabase Edge Function failure
+ * without logging or exposing sensitive credentials.
+ */
+async function extractEdgeFunctionErrorMessage(
+  error: any,
+  response?: Response | null,
+  data?: any
+): Promise<string> {
+  if (data && typeof data === 'object') {
+    const direct =
+      (typeof data.error === 'string' && data.error.trim()) ||
+      (typeof data.message === 'string' && data.message.trim()) ||
+      (typeof data.details === 'string' && data.details.trim());
+    if (direct) return direct;
+  }
+
+  const candidateResponse: Response | undefined =
+    response || (error?.context instanceof Response ? error.context : undefined);
+
+  if (candidateResponse) {
+    try {
+      const cloned = candidateResponse.clone();
+      const ct = cloned.headers.get('content-type') || '';
+      if (ct.includes('application/json')) {
+        const json = await cloned.json();
+        const msg =
+          (typeof json?.error === 'string' && json.error.trim()) ||
+          (typeof json?.message === 'string' && json.message.trim()) ||
+          (typeof json?.details === 'string' && json.details.trim());
+        if (msg) return msg;
+      } else {
+        const text = (await cloned.text()).trim();
+        if (text && text.length < 400) return text;
+      }
+    } catch {
+      // Ignore body parse errors and fall back to error.message
+    }
+  }
+
+  if (typeof error?.message === 'string' && error.message.trim()) {
+    return error.message.trim();
+  }
+
+  return 'Failed to connect WhatsApp Business Account. Please try again.';
+}
+
+/**
+ * Completes real Meta WhatsApp Embedded Signup by invoking the deployed `whatsapp-connect`
+ * Supabase Edge Function with the customer's active authenticated Supabase session.
+ *
+ * The backend handles authorization-code exchange, WABA & phone verification, webhook
+ * subscription, encrypted token storage, and creating/updating the channel connection.
+ */
+export async function connectWhatsAppEmbeddedSignup(
+  params: WhatsAppConnectParams
+): Promise<WhatsAppConnectResult> {
+  if (!supabase) {
+    throw new Error('Supabase client is not configured.');
+  }
+
+  const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
+  const session = sessionData?.session;
+  if (sessionErr || !session?.access_token || !session?.user?.id) {
+    throw new Error('Your session has expired. Please sign in again to connect WhatsApp.');
+  }
+
+  let resolvedWorkspaceId = params.workspaceId?.trim() || '';
+  if (!isValidUuid(resolvedWorkspaceId)) {
+    const ownerWorkspace = await getOwnerWorkspace(session.user.id);
+    resolvedWorkspaceId = ownerWorkspace?.id || '';
+  }
+  if (!isValidUuid(resolvedWorkspaceId)) {
+    throw new Error('A valid active workspace is required before connecting WhatsApp.');
+  }
+
+  const code = params.code?.trim() || '';
+  const wabaId = params.wabaId?.trim() || '';
+  const phoneNumberId = params.phoneNumberId?.trim() || '';
+
+  if (!code) {
+    throw new Error('Missing Meta authorization code. Please retry WhatsApp signup.');
+  }
+  if (!wabaId || !phoneNumberId) {
+    throw new Error(
+      'Missing WhatsApp Business Account ID or phone number ID from Meta. Please complete phone number selection and try again.'
+    );
+  }
+
+  const resolvedAgentId =
+    params.agentId && isValidUuid(params.agentId) ? params.agentId : null;
+
+  const requestBody = {
+    code,
+    workspace_id: resolvedWorkspaceId,
+    agent_id: resolvedAgentId,
+    waba_id: wabaId,
+    phone_number_id: phoneNumberId,
+    phone_number: params.phoneNumber?.trim() || '',
+    display_name: params.displayName?.trim() || '',
+  };
+
+  const { data, error, response } = await supabase.functions.invoke('whatsapp-connect', {
+    body: requestBody,
+  });
+
+  if (error) {
+    const message = await extractEdgeFunctionErrorMessage(error, response, data);
+    throw new Error(message);
+  }
+
+  if (!data || data.success !== true) {
+    const message = await extractEdgeFunctionErrorMessage(null, response, data);
+    throw new Error(message);
+  }
+
+  const rawConnection =
+    data.connection || data.channel_connection || data.data || null;
+
+  let mappedConnection: ChannelConnection | null = null;
+  if (rawConnection && typeof rawConnection === 'object' && rawConnection.id) {
+    mappedConnection = mapSupabaseConnectionToFrontend(
+      rawConnection,
+      session.user.id
+    );
+  } else {
+    // Reload live connections from Supabase to locate the newly persisted WhatsApp channel
+    try {
+      const liveConnections = await getSupabaseConnections(session.user.id);
+      mappedConnection =
+        liveConnections.find(
+          (c) =>
+            c.channel === 'whatsapp' &&
+            ((c.phone_number_id && c.phone_number_id === phoneNumberId) ||
+              (c.waba_id && c.waba_id === wabaId))
+        ) ||
+        liveConnections.find((c) => c.channel === 'whatsapp') ||
+        null;
+    } catch {
+      mappedConnection = null;
+    }
+  }
+
+  const displayName =
+    (typeof rawConnection?.display_name === 'string' && rawConnection.display_name.trim()) ||
+    (typeof rawConnection?.business_name === 'string' && rawConnection.business_name.trim()) ||
+    (typeof data.display_name === 'string' && data.display_name.trim()) ||
+    (typeof data.business_name === 'string' && data.business_name.trim()) ||
+    mappedConnection?.display_name ||
+    params.displayName?.trim() ||
+    'WhatsApp Business';
+
+  const phoneNumber =
+    (typeof rawConnection?.phone_number === 'string' && rawConnection.phone_number.trim()) ||
+    (typeof rawConnection?.display_phone_number === 'string' &&
+      rawConnection.display_phone_number.trim()) ||
+    (typeof rawConnection?.handle === 'string' && rawConnection.handle.trim()) ||
+    (typeof data.phone_number === 'string' && data.phone_number.trim()) ||
+    (typeof data.display_phone_number === 'string' && data.display_phone_number.trim()) ||
+    mappedConnection?.handle ||
+    params.phoneNumber?.trim() ||
+    '';
+
+  const finalConnection: ChannelConnection = mappedConnection
+    ? {
+        ...mappedConnection,
+        display_name: displayName || mappedConnection.display_name,
+        handle: phoneNumber || mappedConnection.handle,
+        phone_number: phoneNumber || mappedConnection.phone_number,
+        waba_id: mappedConnection.waba_id || wabaId,
+        phone_number_id: mappedConnection.phone_number_id || phoneNumberId,
+        status: 'connected',
+      }
+    : mapSupabaseConnectionToFrontend(
+        {
+          id: rawConnection?.id || data.connection_id || '',
+          workspace_id: resolvedWorkspaceId,
+          agent_id: resolvedAgentId,
+          channel: 'whatsapp',
+          display_name: displayName,
+          handle: phoneNumber,
+          phone_number: phoneNumber,
+          waba_id: wabaId,
+          phone_number_id: phoneNumberId,
+          status: 'connected',
+        },
+        session.user.id
+      );
+
+  return {
+    success: true,
+    connection: finalConnection,
+    displayName,
+    phoneNumber,
+    wabaId: finalConnection.waba_id || wabaId,
+    phoneNumberId: finalConnection.phone_number_id || phoneNumberId,
+  };
 }
 
 export function isValidUuid(val?: string | null): boolean {
