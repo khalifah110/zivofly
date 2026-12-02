@@ -570,6 +570,17 @@ export interface WhatsAppConnectResult {
   phoneNumberId?: string | null;
 }
 
+export interface WhatsAppDisconnectParams {
+  connectionId: string;
+  workspaceId?: string | null;
+}
+
+export interface WhatsAppDisconnectResult {
+  success: true;
+  connection?: ChannelConnection;
+  message?: string;
+}
+
 export interface WebhookEventPayload {
   id: string;
   platform: PlatformType;

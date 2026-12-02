@@ -53,7 +53,8 @@ const supabaseCustomFetch: typeof fetch = async (input, init) => {
 
   if (
     requestUrl.includes('/functions/v1/google_workspace') ||
-    requestUrl.includes('/functions/v1/whatsapp-connect')
+    requestUrl.includes('/functions/v1/whatsapp-connect') ||
+    requestUrl.includes('/functions/v1/whatsapp-disconnect')
   ) {
     const cleanedHeaders = new Headers(init?.headers);
     cleanedHeaders.delete('x-client-info');

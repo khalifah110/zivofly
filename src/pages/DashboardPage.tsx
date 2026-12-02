@@ -74,6 +74,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         ) : (
           <div className="grid gap-3">
             {connections.map((conn) => {
+              const isConnected = conn.status === 'connected';
+              const isWhatsApp = conn.channel === 'whatsapp';
+
               return (
                 <div
                   key={conn.id}
@@ -88,27 +91,48 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         <span className="font-medium text-foreground">
                           {conn.display_name}
                         </span>
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-700">
-                          <span className="size-1.5 rounded-full bg-emerald-500" />
-                          connected
-                        </span>
+                        {isConnected ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
+                            <span className="size-1.5 rounded-full bg-emerald-500" />
+                            connected
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center rounded-full border border-border bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+                            disconnected
+                          </span>
+                        )}
                       </div>
                       <div className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
                         <span>{conn.handle}</span>
-                        <span>•</span>
-                        <span>
-                          {conn.agents?.name
-                            ? `Answering: ${conn.agents.name}`
-                            : 'No agent assigned'}
-                        </span>
+                        {isConnected && (
+                          <>
+                            <span>•</span>
+                            <span>
+                              {conn.agents?.name
+                                ? `Answering: ${conn.agents.name}`
+                                : 'No agent assigned'}
+                            </span>
+                          </>
+                        )}
                       </div>
                     </div>
                   </div>
 
                   <div className="flex items-center gap-2">
+                    {isWhatsApp && !isConnected && (
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('/connect/whatsapp')}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-95 transition-opacity cursor-pointer"
+                      >
+                        <span>Reconnect</span>
+                        <ArrowRight className="size-3.5" />
+                      </button>
+                    )}
                     <button
+                      type="button"
                       onClick={() => onNavigate(`/channels/${conn.id}`)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-foreground hover:bg-accent transition-colors"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-foreground hover:bg-accent transition-colors cursor-pointer"
                     >
                       <Settings className="size-3.5" />
                       <span>Settings</span>

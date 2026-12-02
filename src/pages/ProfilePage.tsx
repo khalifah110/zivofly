@@ -369,7 +369,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                   <LayoutGrid className="size-4 text-primary" />
                 </div>
                 <div className="text-2xl font-bold font-mono text-foreground">
-                  {connections.length}
+                  {connections.filter((c) => c.status === 'connected').length}
                 </div>
                 <span className="text-[10px] text-muted-foreground">Connected Lines</span>
               </div>

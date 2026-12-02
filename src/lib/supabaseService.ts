@@ -24,6 +24,8 @@ import {
   OwnerWorkspace,
   WhatsAppConnectParams,
   WhatsAppConnectResult,
+  WhatsAppDisconnectParams,
+  WhatsAppDisconnectResult,
 } from '../types';
 import { isCorruptedDocxText } from './fileTextExtractor';
 
@@ -1970,6 +1972,90 @@ export async function connectWhatsAppEmbeddedSignup(
     phoneNumber,
     wabaId: finalConnection.waba_id || wabaId,
     phoneNumberId: finalConnection.phone_number_id || phoneNumberId,
+  };
+}
+
+/**
+ * Disconnects a WhatsApp channel connection by invoking the deployed `whatsapp-disconnect`
+ * Supabase Edge Function using the signed-in workspace owner's session.
+ *
+ * The backend revokes/clears stored credentials and marks the connection as `disconnected`
+ * without deleting the channel_connections row or existing inbox conversations/messages.
+ */
+export async function disconnectWhatsAppConnection(
+  params: WhatsAppDisconnectParams
+): Promise<WhatsAppDisconnectResult> {
+  if (!supabase) {
+    throw new Error('Supabase client is not configured.');
+  }
+
+  const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
+  const session = sessionData?.session;
+  if (sessionErr || !session?.access_token || !session?.user?.id) {
+    throw new Error('Your session has expired. Please sign in again to disconnect WhatsApp.');
+  }
+
+  const connectionId = params.connectionId?.trim() || '';
+  if (!isValidUuid(connectionId)) {
+    throw new Error('A valid WhatsApp connection ID is required to disconnect.');
+  }
+
+  let resolvedWorkspaceId = params.workspaceId?.trim() || '';
+  if (!isValidUuid(resolvedWorkspaceId)) {
+    const ownerWorkspace = await getOwnerWorkspace(session.user.id);
+    resolvedWorkspaceId = ownerWorkspace?.id || '';
+  }
+  if (!isValidUuid(resolvedWorkspaceId)) {
+    throw new Error('A valid active workspace ID is required to disconnect WhatsApp.');
+  }
+
+  const { data, error, response } = await supabase.functions.invoke(
+    'whatsapp-disconnect',
+    {
+      body: {
+        connection_id: connectionId,
+        workspace_id: resolvedWorkspaceId,
+      },
+    }
+  );
+
+  if (error) {
+    const message = await extractEdgeFunctionErrorMessage(error, response, data);
+    throw new Error(message);
+  }
+
+  const isExplicitSuccess =
+    data?.success === true ||
+    data?.ok === true ||
+    data?.disconnected === true ||
+    (typeof data?.status === 'string' &&
+      data.status.trim().toLowerCase() === 'disconnected') ||
+    (typeof data?.connection?.status === 'string' &&
+      data.connection.status.trim().toLowerCase() === 'disconnected');
+
+  if (!data || data.success === false || data.error || !isExplicitSuccess) {
+    const message = await extractEdgeFunctionErrorMessage(null, response, data);
+    throw new Error(message);
+  }
+
+  const rawConnection =
+    data.connection || data.channel_connection || data.data || null;
+
+  const mappedConnection =
+    rawConnection && typeof rawConnection === 'object' && rawConnection.id
+      ? {
+          ...mapSupabaseConnectionToFrontend(rawConnection, session.user.id),
+          status: 'disconnected' as const,
+        }
+      : undefined;
+
+  return {
+    success: true,
+    connection: mappedConnection,
+    message:
+      typeof data.message === 'string' && data.message.trim()
+        ? data.message.trim()
+        : 'WhatsApp has been disconnected.',
   };
 }
 

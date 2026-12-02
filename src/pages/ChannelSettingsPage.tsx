@@ -1,23 +1,29 @@
 import React, { useState, useEffect } from 'react';
+import { AlertCircle, AlertTriangle, Loader2, RefreshCw, Unplug, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { CHANNELS } from '../lib/channels';
 import { Agent, ChannelConnection } from '../types';
 import { apiFetch } from '../lib/api';
+import { disconnectWhatsAppConnection } from '../lib/supabaseService';
 
 interface ChannelSettingsPageProps {
   connectionId: string;
   connections: ChannelConnection[];
   agents: Agent[];
+  workspaceId?: string | null;
   onNavigate: (path: string) => void;
   onConnectionUpdated: (updated: ChannelConnection) => void;
+  onRefreshConnections?: () => Promise<void>;
 }
 
 export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
   connectionId,
   connections,
   agents,
+  workspaceId,
   onNavigate,
   onConnectionUpdated,
+  onRefreshConnections,
 }) => {
   const connection = connections.find((c) => c.id === connectionId);
 
@@ -37,6 +43,9 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
   });
 
   const [saving, setSaving] = useState(false);
+  const [isDisconnectDialogOpen, setIsDisconnectDialogOpen] = useState(false);
+  const [isDisconnecting, setIsDisconnecting] = useState(false);
+  const [disconnectError, setDisconnectError] = useState<string | null>(null);
 
   useEffect(() => {
     if (connection) {
@@ -119,13 +128,67 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
     });
   };
 
+  const isWhatsApp = connection.channel === 'whatsapp';
+  const isConnected = connection.status === 'connected';
+
+  const handleOpenDisconnectDialog = () => {
+    setDisconnectError(null);
+    setIsDisconnectDialogOpen(true);
+  };
+
+  const handleCloseDisconnectDialog = () => {
+    if (isDisconnecting) return;
+    setIsDisconnectDialogOpen(false);
+    setDisconnectError(null);
+  };
+
+  const handleConfirmDisconnect = async () => {
+    if (!connection || !isWhatsApp) return;
+
+    setIsDisconnecting(true);
+    setDisconnectError(null);
+
+    try {
+      const result = await disconnectWhatsAppConnection({
+        connectionId: connection.id,
+        workspaceId: workspaceId || connection.workspace_id || null,
+      });
+
+      const updatedConnection: ChannelConnection = {
+        ...connection,
+        ...(result.connection || {}),
+        id: connection.id,
+        status: 'disconnected',
+      };
+
+      onConnectionUpdated(updatedConnection);
+      if (onRefreshConnections) {
+        await onRefreshConnections();
+      }
+
+      setIsDisconnectDialogOpen(false);
+      setDisconnectError(null);
+      toast.success(
+        result.message || 'WhatsApp has been disconnected from your workspace.'
+      );
+    } catch (err: any) {
+      const message =
+        err?.message ||
+        'Could not disconnect WhatsApp right now. Please try again.';
+      setDisconnectError(message);
+      toast.error(message);
+    } finally {
+      setIsDisconnecting(false);
+    }
+  };
+
   const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <button
         onClick={() => onNavigate('/dashboard')}
-        className="text-sm text-muted-foreground hover:text-foreground transition-colors"
+        className="text-sm text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
       >
         ← All channels
       </button>
@@ -133,16 +196,29 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
       {/* Page Title & Save Button */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-4xl font-normal tracking-tight text-foreground">
-            {channelMeta.name}
-          </h1>
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-4xl font-normal tracking-tight text-foreground">
+              {channelMeta.name}
+            </h1>
+            {isWhatsApp &&
+              (isConnected ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                  <span className="size-1.5 rounded-full bg-emerald-500" />
+                  Connected
+                </span>
+              ) : (
+                <span className="inline-flex items-center rounded-full border border-border bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground">
+                  Disconnected
+                </span>
+              ))}
+          </div>
           <p className="mt-1 text-sm text-muted-foreground">{connection.handle}</p>
         </div>
 
         <button
           onClick={handleSave}
           disabled={saving}
-          className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-95 transition-opacity disabled:opacity-50"
+          className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-95 transition-opacity disabled:opacity-50 cursor-pointer"
         >
           {saving ? 'Saving…' : 'Save changes'}
         </button>
@@ -372,6 +448,159 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
           </div>
         )}
       </div>
+
+      {/* WhatsApp Connection Management (Disconnect / Reconnect) */}
+      {isWhatsApp && (
+        <div
+          className={`surface-card p-6 space-y-4 ${
+            isConnected ? 'border-destructive/25' : ''
+          }`}
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <h2 className="text-xl font-medium tracking-tight text-foreground">
+                WhatsApp connection
+              </h2>
+              {isConnected ? (
+                <p className="text-sm text-muted-foreground leading-relaxed">
+                  Disconnect{' '}
+                  <span className="font-medium text-foreground">
+                    {connection.handle || connection.display_name}
+                  </span>{' '}
+                  from Zivofly to stop receiving messages and remove its saved access credentials. Your inbox conversations remain preserved.
+                </p>
+              ) : (
+                <p className="text-sm text-muted-foreground leading-relaxed">
+                  This WhatsApp number is currently disconnected and no longer receiving messages through Zivofly. Existing conversations remain in your inbox, and you can reconnect anytime.
+                </p>
+              )}
+            </div>
+
+            {isConnected ? (
+              <button
+                type="button"
+                id="disconnect-whatsapp-btn"
+                onClick={handleOpenDisconnectDialog}
+                disabled={isDisconnecting}
+                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm font-medium text-destructive hover:bg-destructive hover:text-destructive-foreground transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <Unplug className="size-4" />
+                <span>Disconnect WhatsApp</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                id="reconnect-whatsapp-btn"
+                onClick={() => onNavigate('/connect/whatsapp')}
+                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-95 transition-opacity cursor-pointer"
+              >
+                <RefreshCw className="size-4" />
+                <span>Reconnect WhatsApp</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* WhatsApp Disconnect Confirmation Dialog */}
+      {isWhatsApp && isDisconnectDialogOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="disconnect-whatsapp-dialog-title"
+          onClick={handleCloseDisconnectDialog}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-border bg-background p-6 shadow-2xl space-y-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="size-10 rounded-xl bg-destructive/10 border border-destructive/20 text-destructive flex items-center justify-center shrink-0">
+                  <AlertTriangle className="size-5" />
+                </div>
+                <div>
+                  <h3
+                    id="disconnect-whatsapp-dialog-title"
+                    className="text-lg font-semibold text-foreground"
+                  >
+                    Disconnect WhatsApp?
+                  </h3>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    {connection.display_name}
+                    {connection.handle && connection.handle !== connection.display_name
+                      ? ` · ${connection.handle}`
+                      : ''}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleCloseDisconnectDialog}
+                disabled={isDisconnecting}
+                aria-label="Close confirmation dialog"
+                className="rounded-lg p-1 text-muted-foreground hover:text-foreground hover:bg-accent transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-border bg-muted/30 p-4 space-y-2.5 text-xs sm:text-sm text-muted-foreground">
+              <p className="font-medium text-foreground">
+                Before you disconnect, please note:
+              </p>
+              <ul className="list-disc pl-5 space-y-1.5 leading-relaxed">
+                <li>
+                  The WhatsApp number will stop receiving messages through Zivofly.
+                </li>
+                <li>Its saved access credentials will be removed.</li>
+                <li>
+                  Existing conversations and messages will remain available in the inbox.
+                </li>
+                <li>The number can be connected again later.</li>
+              </ul>
+            </div>
+
+            {disconnectError && (
+              <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-3.5 text-xs text-destructive flex items-start gap-2">
+                <AlertCircle className="size-4 shrink-0 mt-0.5" />
+                <p className="leading-relaxed">{disconnectError}</p>
+              </div>
+            )}
+
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 pt-2 border-t border-border">
+              <button
+                type="button"
+                onClick={handleCloseDisconnectDialog}
+                disabled={isDisconnecting}
+                className="rounded-lg border border-border px-4 py-2 text-sm font-medium text-foreground hover:bg-accent transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                id="confirm-disconnect-whatsapp-btn"
+                onClick={() => void handleConfirmDisconnect()}
+                disabled={isDisconnecting}
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-destructive px-4 py-2 text-sm font-medium text-destructive-foreground hover:opacity-95 transition-opacity cursor-pointer disabled:opacity-60"
+              >
+                {isDisconnecting ? (
+                  <>
+                    <Loader2 className="size-4 animate-spin" />
+                    <span>Disconnecting…</span>
+                  </>
+                ) : (
+                  <>
+                    <Unplug className="size-4" />
+                    <span>Disconnect WhatsApp</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

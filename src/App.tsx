@@ -610,8 +610,10 @@ function AppContent() {
           connectionId={connectionId}
           connections={connections}
           agents={agents}
+          workspaceId={activeWorkspace?.id || null}
           onNavigate={navigate}
           onConnectionUpdated={handleConnectionUpdated}
+          onRefreshConnections={refreshConnections}
         />
       );
     }
