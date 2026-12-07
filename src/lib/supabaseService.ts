@@ -1855,6 +1855,7 @@ export async function connectWhatsAppEmbeddedSignup(
   const code = params.code?.trim() || '';
   const wabaId = params.wabaId?.trim() || '';
   const phoneNumberId = params.phoneNumberId?.trim() || '';
+  const pin = params.pin?.trim() || '';
 
   if (!code) {
     throw new Error('Missing Meta authorization code. Please retry WhatsApp signup.');
@@ -1863,6 +1864,9 @@ export async function connectWhatsAppEmbeddedSignup(
     throw new Error(
       'Missing WhatsApp Business Account ID or phone number ID from Meta. Please complete phone number selection and try again.'
     );
+  }
+  if (!/^\d{6}$/.test(pin)) {
+    throw new Error('WhatsApp registration PIN must be exactly 6 digits.');
   }
 
   const resolvedAgentId =
@@ -1876,6 +1880,7 @@ export async function connectWhatsAppEmbeddedSignup(
     phone_number_id: phoneNumberId,
     phone_number: params.phoneNumber?.trim() || '',
     display_name: params.displayName?.trim() || '',
+    pin,
   };
 
   const { data, error, response } = await supabase.functions.invoke('whatsapp-connect', {

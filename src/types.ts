@@ -559,6 +559,7 @@ export interface WhatsAppConnectParams {
   phoneNumberId: string;
   phoneNumber?: string;
   displayName?: string;
+  pin: string;
 }
 
 export interface WhatsAppConnectResult {

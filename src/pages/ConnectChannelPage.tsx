@@ -8,6 +8,9 @@ import {
   AlertCircle,
   Loader2,
   Settings,
+  KeyRound,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { CHANNELS } from '../lib/channels';
@@ -20,6 +23,7 @@ import {
   startWhatsAppEmbeddedSignup,
   WhatsAppEmbeddedSignupError,
   ActiveWhatsAppSignupHandle,
+  WhatsAppEmbeddedSignupPayload,
 } from '../lib/metaWhatsAppEmbeddedSignup';
 import { connectWhatsAppEmbeddedSignup } from '../lib/supabaseService';
 
@@ -35,6 +39,7 @@ interface ConnectChannelPageProps {
 type WhatsAppConnectPhase =
   | 'idle'
   | 'awaiting_meta'
+  | 'awaiting_pin'
   | 'verifying_backend'
   | 'connected'
   | 'error';
@@ -81,7 +86,15 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
   const [whatsAppError, setWhatsAppError] = useState<string | null>(null);
   const [whatsAppConnectedResult, setWhatsAppConnectedResult] =
     useState<WhatsAppConnectResult | null>(null);
+  const [pendingMetaSummary, setPendingMetaSummary] = useState<{
+    businessName?: string;
+    phoneNumber?: string;
+  } | null>(null);
+  const [registrationPin, setRegistrationPin] = useState('');
+  const [showPin, setShowPin] = useState(false);
+  const [pinValidationError, setPinValidationError] = useState<string | null>(null);
   const activeSignupRef = useRef<ActiveWhatsAppSignupHandle | null>(null);
+  const pendingMetaSignupRef = useRef<WhatsAppEmbeddedSignupPayload | null>(null);
 
   const [selectedAgentId, setSelectedAgentId] = useState(agents[0]?.id || '');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -92,6 +105,11 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
     setWhatsAppPhase('idle');
     setWhatsAppError(null);
     setWhatsAppConnectedResult(null);
+    setPendingMetaSummary(null);
+    setRegistrationPin('');
+    setShowPin(false);
+    setPinValidationError(null);
+    pendingMetaSignupRef.current = null;
     activeSignupRef.current?.cancel();
     activeSignupRef.current = null;
   }, [channel.key]);
@@ -140,11 +158,12 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
     };
   }, [isWhatsApp]);
 
-  // Clean up active Embedded Signup listener on unmount
+  // Clean up active Embedded Signup listener and transient signup/PIN data on unmount
   useEffect(() => {
     return () => {
       activeSignupRef.current?.cancel();
       activeSignupRef.current = null;
+      pendingMetaSignupRef.current = null;
     };
   }, []);
 
@@ -165,6 +184,11 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
 
   const handleLaunchWhatsAppEmbeddedSignup = async () => {
     setWhatsAppError(null);
+    setPinValidationError(null);
+    setRegistrationPin('');
+    setShowPin(false);
+    pendingMetaSignupRef.current = null;
+    setPendingMetaSummary(null);
 
     if (!workspaceId) {
       const msg =
@@ -216,9 +240,69 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
       const metaResult = await handle.promise;
       activeSignupRef.current = null;
 
-      // Immediately exchange the short-lived authorization code on the deployed Supabase backend
-      setWhatsAppPhase('verifying_backend');
+      // Hold the captured Embedded Signup result in transient memory until the user enters their 6-digit PIN
+      pendingMetaSignupRef.current = metaResult;
+      setPendingMetaSummary({
+        businessName: metaResult.business_name,
+        phoneNumber: metaResult.display_phone_number,
+      });
+      setRegistrationPin('');
+      setPinValidationError(null);
+      setWhatsAppError(null);
+      setWhatsAppPhase('awaiting_pin');
+      toast.info('Meta authorization complete. Enter your 6-digit WhatsApp registration PIN to finish.');
+    } catch (err: any) {
+      activeSignupRef.current = null;
+      pendingMetaSignupRef.current = null;
+      setPendingMetaSummary(null);
 
+      if (
+        err instanceof WhatsAppEmbeddedSignupError &&
+        err.code === 'cancelled'
+      ) {
+        setWhatsAppPhase('idle');
+        setWhatsAppError(err.message);
+        toast.info('WhatsApp signup was not completed.');
+        return;
+      }
+
+      const message =
+        err?.message ||
+        'Could not complete WhatsApp signup. Please try again.';
+      setWhatsAppPhase('error');
+      setWhatsAppError(message);
+      toast.error(message);
+    }
+  };
+
+  const handleSubmitWhatsAppPin = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+
+    const metaResult = pendingMetaSignupRef.current;
+    if (!metaResult || !workspaceId) {
+      setWhatsAppPhase('error');
+      setWhatsAppError(
+        'Meta signup details are no longer active. Please restart Meta Embedded Signup.'
+      );
+      setRegistrationPin('');
+      return;
+    }
+
+    const pinToSubmit = registrationPin.trim();
+    if (!/^\d{6}$/.test(pinToSubmit)) {
+      const msg = 'Please enter a valid 6-digit numeric WhatsApp registration PIN.';
+      setPinValidationError(msg);
+      return;
+    }
+
+    // Clear the PIN from component input state immediately on submission
+    setRegistrationPin('');
+    setShowPin(false);
+    setPinValidationError(null);
+    setWhatsAppError(null);
+    setWhatsAppPhase('verifying_backend');
+
+    try {
       const backendResult = await connectWhatsAppEmbeddedSignup({
         code: metaResult.code,
         workspaceId,
@@ -227,11 +311,15 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
         phoneNumberId: metaResult.phone_number_id,
         phoneNumber: metaResult.display_phone_number,
         displayName: metaResult.business_name,
+        pin: pinToSubmit,
       });
 
       if (backendResult.success !== true) {
-        throw new Error('WhatsApp connection could not be verified by the server.');
+        throw new Error('WhatsApp registration could not be verified by the server.');
       }
+
+      pendingMetaSignupRef.current = null;
+      setPendingMetaSummary(null);
 
       const selectedAgentObj = agents.find((a) => a.id === selectedAgentId);
       const enrichedConnection: ChannelConnection = {
@@ -260,30 +348,25 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
         finalResult.displayName || finalResult.phoneNumber || 'WhatsApp Business';
       toast.success(`Connected ${label} successfully!`);
     } catch (err: any) {
-      activeSignupRef.current = null;
-
-      if (
-        err instanceof WhatsAppEmbeddedSignupError &&
-        err.code === 'cancelled'
-      ) {
-        setWhatsAppPhase('idle');
-        setWhatsAppError(err.message);
-        toast.info('WhatsApp signup was not completed.');
-        return;
-      }
-
       const message =
         err?.message ||
-        'Could not complete WhatsApp connection. Please try again.';
-      setWhatsAppPhase('error');
+        'Could not complete WhatsApp registration. Please try again.';
       setWhatsAppError(message);
+      setWhatsAppPhase(pendingMetaSignupRef.current ? 'awaiting_pin' : 'error');
       toast.error(message);
+    } finally {
+      setRegistrationPin('');
     }
   };
 
   const handleCancelPendingSignup = () => {
     activeSignupRef.current?.cancel();
     activeSignupRef.current = null;
+    pendingMetaSignupRef.current = null;
+    setPendingMetaSummary(null);
+    setRegistrationPin('');
+    setShowPin(false);
+    setPinValidationError(null);
     setWhatsAppPhase('idle');
   };
 
@@ -494,8 +577,13 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
                       <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-500/10 px-2.5 py-1 text-xs font-medium text-blue-600 border border-blue-500/20">
                         <Loader2 className="size-3 animate-spin" />
                         {whatsAppPhase === 'verifying_backend'
-                          ? 'Verifying'
+                          ? 'Registering'
                           : 'Waiting for Meta'}
+                      </span>
+                    ) : whatsAppPhase === 'awaiting_pin' ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-600 border border-emerald-500/20">
+                        <KeyRound className="size-3" />
+                        PIN Required
                       </span>
                     ) : (
                       <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-600 border border-amber-500/20">
@@ -512,10 +600,21 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
                         {selectedAgent?.name || 'No agent assigned'}
                       </span>
                     </div>
+                    {pendingMetaSummary?.businessName && (
+                      <div className="flex justify-between gap-3">
+                        <span className="text-muted-foreground">Business account:</span>
+                        <span className="font-medium text-foreground">
+                          {pendingMetaSummary.businessName}
+                        </span>
+                      </div>
+                    )}
                     <div className="flex justify-between gap-3">
                       <span className="text-muted-foreground">Phone number:</span>
-                      <span className="text-foreground">
-                        Selected inside Meta Embedded Signup
+                      <span className="font-medium text-foreground">
+                        {pendingMetaSummary?.phoneNumber ||
+                          (whatsAppPhase === 'awaiting_pin'
+                            ? 'Selected in Meta'
+                            : 'Selected inside Meta Embedded Signup')}
                       </span>
                     </div>
                     <div className="flex justify-between gap-3">
@@ -557,7 +656,7 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
                         <span>Complete signup in the Meta popup window</span>
                       </div>
                       <p className="leading-relaxed">
-                        Sign in with Facebook, select or create your WhatsApp Business Account, and confirm your WhatsApp phone number. This page will automatically verify and connect once Meta finishes.
+                        Sign in with Facebook, select or create your WhatsApp Business Account, and confirm your WhatsApp phone number. Next, you will enter your 6-digit WhatsApp registration PIN to activate the number.
                       </p>
                       <button
                         type="button"
@@ -569,55 +668,151 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
                     </div>
                   )}
 
+                  {whatsAppPhase === 'awaiting_pin' && (
+                    <form
+                      onSubmit={(e) => void handleSubmitWhatsAppPin(e)}
+                      className="rounded-xl border border-emerald-500/25 bg-background p-4 space-y-4"
+                      autoComplete="off"
+                    >
+                      <div className="flex items-start gap-2.5">
+                        <CheckCircle2 className="size-4 text-emerald-600 shrink-0 mt-0.5" />
+                        <div className="space-y-1">
+                          <h4 className="text-xs font-semibold text-foreground">
+                            Meta authorization captured — enter your 6-digit registration PIN
+                          </h4>
+                          <p className="text-xs text-muted-foreground leading-relaxed">
+                            Enter the 6-digit PIN for your WhatsApp Business number (existing two-step verification PIN or a new 6-digit PIN to register this number with Cloud API).
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="whatsapp-registration-pin"
+                          className="text-xs font-medium text-foreground block"
+                        >
+                          6-digit WhatsApp registration PIN
+                        </label>
+                        <div className="relative">
+                          <KeyRound className="size-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            id="whatsapp-registration-pin"
+                            name="wa_registration_pin"
+                            type={showPin ? 'text' : 'password'}
+                            inputMode="numeric"
+                            pattern="\d{6}"
+                            maxLength={6}
+                            autoComplete="off"
+                            autoCorrect="off"
+                            spellCheck={false}
+                            value={registrationPin}
+                            onChange={(e) => {
+                              const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 6);
+                              setRegistrationPin(digitsOnly);
+                              if (pinValidationError) {
+                                setPinValidationError(null);
+                              }
+                            }}
+                            placeholder="••••••"
+                            className="w-full rounded-lg border border-border bg-background pl-9 pr-10 py-2.5 text-sm font-mono tracking-[0.35em] text-foreground focus:border-primary focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowPin((prev) => !prev)}
+                            aria-label={showPin ? 'Hide PIN' : 'Show PIN'}
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground cursor-pointer"
+                          >
+                            {showPin ? (
+                              <EyeOff className="size-4" />
+                            ) : (
+                              <Eye className="size-4" />
+                            )}
+                          </button>
+                        </div>
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className={pinValidationError ? 'text-destructive font-medium' : 'text-muted-foreground'}>
+                            {pinValidationError || 'Must be exactly 6 numeric digits.'}
+                          </span>
+                          <span className="font-mono text-muted-foreground">
+                            {registrationPin.length}/6
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col sm:flex-row gap-2.5">
+                        <button
+                          type="submit"
+                          id="submit-whatsapp-pin-btn"
+                          className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-[#0866FF] hover:bg-[#0055D6] py-2.5 px-4 text-sm font-semibold text-white shadow-sm transition-all cursor-pointer"
+                        >
+                          <span>Complete WhatsApp Registration</span>
+                          <CheckCircle2 className="size-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleLaunchWhatsAppEmbeddedSignup()}
+                          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-border bg-card hover:bg-accent py-2.5 px-3.5 text-xs font-medium text-foreground transition-colors cursor-pointer"
+                        >
+                          <RefreshCw className="size-3.5" />
+                          <span>Restart Meta Signup</span>
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
                   {whatsAppPhase === 'verifying_backend' && (
                     <div className="rounded-xl border border-blue-500/20 bg-blue-500/5 p-4 text-xs text-muted-foreground space-y-2">
                       <div className="flex items-center gap-2.5 text-foreground font-medium">
                         <Loader2 className="size-4 animate-spin text-[#0866FF] shrink-0" />
-                        <span>Verifying your WhatsApp Business Account…</span>
+                        <span>Verifying and registering your WhatsApp number…</span>
                       </div>
                       <p className="leading-relaxed">
-                        Exchanging your authorization code, verifying your WABA and phone number, subscribing webhooks, and saving your workspace connection securely.
+                        Exchanging your authorization code, registering your phone number with your PIN, verifying your WABA, subscribing webhooks, and saving your workspace connection securely.
                       </p>
                     </div>
                   )}
 
-                  <button
-                    type="button"
-                    id="connect-whatsapp-meta-btn"
-                    disabled={isWhatsAppBusy || sdkStatus === 'loading'}
-                    onClick={() => void handleLaunchWhatsAppEmbeddedSignup()}
-                    className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#0866FF] hover:bg-[#0055D6] py-3 px-4 text-sm font-semibold text-white shadow-sm transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
-                  >
-                    {sdkStatus === 'loading' ? (
-                      <>
-                        <Loader2 className="size-4 animate-spin" />
-                        <span>Loading Meta SDK…</span>
-                      </>
-                    ) : whatsAppPhase === 'awaiting_meta' ? (
-                      <>
-                        <Loader2 className="size-4 animate-spin" />
-                        <span>Waiting for Meta Signup…</span>
-                      </>
-                    ) : whatsAppPhase === 'verifying_backend' ? (
-                      <>
-                        <Loader2 className="size-4 animate-spin" />
-                        <span>Connecting WhatsApp…</span>
-                      </>
-                    ) : (
-                      <>
-                        <span>
-                          {whatsAppError
-                            ? 'Retry WhatsApp Embedded Signup'
-                            : 'Connect WhatsApp with Meta'}
-                        </span>
-                        <ExternalLink className="size-4" />
-                      </>
-                    )}
-                  </button>
+                  {whatsAppPhase !== 'awaiting_pin' && (
+                    <>
+                      <button
+                        type="button"
+                        id="connect-whatsapp-meta-btn"
+                        disabled={isWhatsAppBusy || sdkStatus === 'loading'}
+                        onClick={() => void handleLaunchWhatsAppEmbeddedSignup()}
+                        className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#0866FF] hover:bg-[#0055D6] py-3 px-4 text-sm font-semibold text-white shadow-sm transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                      >
+                        {sdkStatus === 'loading' ? (
+                          <>
+                            <Loader2 className="size-4 animate-spin" />
+                            <span>Loading Meta SDK…</span>
+                          </>
+                        ) : whatsAppPhase === 'awaiting_meta' ? (
+                          <>
+                            <Loader2 className="size-4 animate-spin" />
+                            <span>Waiting for Meta Signup…</span>
+                          </>
+                        ) : whatsAppPhase === 'verifying_backend' ? (
+                          <>
+                            <Loader2 className="size-4 animate-spin" />
+                            <span>Registering WhatsApp…</span>
+                          </>
+                        ) : (
+                          <>
+                            <span>
+                              {whatsAppError
+                                ? 'Retry WhatsApp Embedded Signup'
+                                : 'Connect WhatsApp with Meta'}
+                            </span>
+                            <ExternalLink className="size-4" />
+                          </>
+                        )}
+                      </button>
 
-                  <p className="text-[11px] text-center text-muted-foreground">
-                    Clicking opens Meta&apos;s official WhatsApp Embedded Signup popup. Please allow popups if prompted.
-                  </p>
+                      <p className="text-[11px] text-center text-muted-foreground">
+                        Clicking opens Meta&apos;s official WhatsApp Embedded Signup popup. Please allow popups if prompted.
+                      </p>
+                    </>
+                  )}
                 </div>
               </div>
             )}
@@ -980,6 +1175,12 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
                   onClick={() => {
                     if (isWhatsApp) {
                       setWhatsAppError(null);
+                      setPinValidationError(null);
+                      setRegistrationPin('');
+                      setShowPin(false);
+                      pendingMetaSignupRef.current = null;
+                      setPendingMetaSummary(null);
+                      setWhatsAppPhase('idle');
                     }
                     setStep(step - 1);
                   }}
