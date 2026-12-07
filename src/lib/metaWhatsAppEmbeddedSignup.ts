@@ -17,7 +17,7 @@ export const META_APP_ID: string =
 
 export const META_WHATSAPP_CONFIG_ID: string =
   (import.meta.env.VITE_META_WHATSAPP_CONFIG_ID as string | undefined)?.trim() ||
-  '3057752461256669';
+  '2998100700553246';
 
 export const META_GRAPH_API_VERSION: string =
   (import.meta.env.VITE_META_GRAPH_API_VERSION as string | undefined)?.trim() ||
@@ -80,10 +80,7 @@ interface FacebookLoginOptions {
   config_id: string;
   response_type: 'code';
   override_default_response_type: true;
-  extras: {
-    setup: Record<string, unknown>;
-    sessionInfoVersion: '3';
-  };
+  extras: Record<string, unknown>;
 }
 
 interface FacebookSdk {
@@ -309,7 +306,7 @@ function parseWhatsAppEmbeddedSignupMessage(
   const dataObj =
     record.data && typeof record.data === 'object'
       ? (record.data as Record<string, unknown>)
-      : {};
+      : record;
 
   if (
     eventName === 'FINISH' ||
@@ -319,16 +316,22 @@ function parseWhatsAppEmbeddedSignupMessage(
     return {
       kind: 'finish',
       rawEventName: eventName,
-      waba_id: readOptionalNonEmptyString(dataObj.waba_id),
-      phone_number_id: readOptionalNonEmptyString(dataObj.phone_number_id),
-      business_id: readOptionalNonEmptyString(dataObj.business_id),
+      waba_id: readOptionalNonEmptyString(dataObj.waba_id ?? record.waba_id),
+      phone_number_id: readOptionalNonEmptyString(
+        dataObj.phone_number_id ?? record.phone_number_id
+      ),
+      business_id: readOptionalNonEmptyString(
+        dataObj.business_id ?? record.business_id
+      ),
       display_phone_number:
         readOptionalNonEmptyString(dataObj.display_phone_number) ||
-        readOptionalNonEmptyString(dataObj.phone_number),
+        readOptionalNonEmptyString(dataObj.phone_number) ||
+        readOptionalNonEmptyString(record.display_phone_number),
       business_name:
         readOptionalNonEmptyString(dataObj.business_name) ||
         readOptionalNonEmptyString(dataObj.display_name) ||
-        readOptionalNonEmptyString(dataObj.verified_name),
+        readOptionalNonEmptyString(dataObj.verified_name) ||
+        readOptionalNonEmptyString(record.business_name),
     };
   }
 
@@ -491,6 +494,15 @@ export function startWhatsAppEmbeddedSignup(): ActiveWhatsAppSignupHandle {
       if (!parsed) return;
 
       if (parsed.kind === 'finish') {
+        console.info('[WhatsApp Embedded Signup] Session event received:', {
+          event: parsed.rawEventName,
+          hasWabaId: Boolean(parsed.waba_id),
+          hasPhoneNumberId: Boolean(parsed.phone_number_id),
+          hasBusinessId: Boolean(parsed.business_id),
+          hasDisplayPhoneNumber: Boolean(parsed.display_phone_number),
+          hasBusinessName: Boolean(parsed.business_name),
+        });
+
         if (parsed.waba_id && parsed.phone_number_id) {
           sessionInfo = {
             waba_id: parsed.waba_id,
@@ -518,6 +530,11 @@ export function startWhatsAppEmbeddedSignup(): ActiveWhatsAppSignupHandle {
       }
 
       if (parsed.kind === 'cancel') {
+        console.info('[WhatsApp Embedded Signup] Session event received:', {
+          event: parsed.rawEventName,
+          currentStep: parsed.current_step ?? null,
+        });
+
         const stepNote = parsed.current_step
           ? ` (closed at step: ${parsed.current_step})`
           : '';
@@ -532,6 +549,11 @@ export function startWhatsAppEmbeddedSignup(): ActiveWhatsAppSignupHandle {
       }
 
       if (parsed.kind === 'error') {
+        console.warn('[WhatsApp Embedded Signup] Session error event received:', {
+          event: parsed.rawEventName,
+          errorMessage: parsed.error_message ?? null,
+        });
+
         sessionEventOutcome = {
           code: 'meta_error',
           message:
@@ -550,11 +572,19 @@ export function startWhatsAppEmbeddedSignup(): ActiveWhatsAppSignupHandle {
     const fbLoginCallback = (response: FacebookLoginResponse) => {
       loginCompleted = true;
       const code = readOptionalNonEmptyString(response?.authResponse?.code);
+      const hasAuthResponse = Boolean(response?.authResponse);
+      const hasCode = Boolean(code);
+
+      console.info('[WhatsApp Embedded Signup] FB.login callback:', {
+        status: response?.status ?? 'missing',
+        hasAuthResponse,
+        hasCode,
+      });
 
       if (code) {
         authCode = code;
         loginFailedReason = null;
-      } else if (response?.status === 'unknown' || !response?.authResponse) {
+      } else if (response?.status === 'unknown' || !hasAuthResponse) {
         loginFailedReason = {
           code: 'cancelled',
           message:
@@ -572,15 +602,21 @@ export function startWhatsAppEmbeddedSignup(): ActiveWhatsAppSignupHandle {
     };
 
     try {
-      window.FB.login(fbLoginCallback, {
+      const loginOptions: FacebookLoginOptions = {
         config_id: META_WHATSAPP_CONFIG_ID,
         response_type: 'code',
         override_default_response_type: true,
-        extras: {
-          setup: {},
-          sessionInfoVersion: '3',
-        },
+        extras: {},
+      };
+
+      console.info('[WhatsApp Embedded Signup] Launching FB.login:', {
+        configId: loginOptions.config_id,
+        responseType: loginOptions.response_type,
+        overrideDefaultResponseType: loginOptions.override_default_response_type,
+        graphApiVersion: META_GRAPH_API_VERSION,
       });
+
+      window.FB.login(fbLoginCallback, loginOptions);
     } catch (err: any) {
       settleReject(
         'meta_error',
