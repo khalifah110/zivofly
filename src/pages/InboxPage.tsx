@@ -20,7 +20,9 @@ import { apiFetch } from '../lib/api';
 import { AgentResponseRating } from '../components/AgentResponseRating';
 import { TakeoverSlider } from '../components/TakeoverSlider';
 import {
-  getHiddenConversationIds,
+  HiddenConversationsMap,
+  applyHiddenConversationsFilter,
+  getHiddenConversationsMap,
   hideConversationInInbox,
 } from '../lib/hiddenInboxConversations';
 
@@ -75,17 +77,17 @@ export const InboxPage: React.FC<InboxPageProps> = ({
   onUpdateConversation,
   onHideConversation,
 }) => {
-  const [hiddenConvIds, setHiddenConvIds] = useState<string[]>(() =>
-    getHiddenConversationIds(workspaceId)
+  const [hiddenConvMap, setHiddenConvMap] = useState<HiddenConversationsMap>(() =>
+    getHiddenConversationsMap(workspaceId)
   );
   const [openMenuConvId, setOpenMenuConvId] = useState<string | null>(null);
   const [convPendingRemoval, setConvPendingRemoval] = useState<Conversation | null>(
     null
   );
 
-  // Sync hidden conversation IDs when switching workspaces
+  // Sync hidden conversation cutoffs when switching workspaces
   useEffect(() => {
-    setHiddenConvIds(getHiddenConversationIds(workspaceId));
+    setHiddenConvMap(getHiddenConversationsMap(workspaceId));
     setOpenMenuConvId(null);
     setConvPendingRemoval(null);
   }, [workspaceId]);
@@ -135,15 +137,12 @@ export const InboxPage: React.FC<InboxPageProps> = ({
     }
   });
 
-  const hiddenConvIdSet = useMemo(() => new Set(hiddenConvIds), [hiddenConvIds]);
-
-  // Filter out workspace-hidden conversations (strictly by conversation ID), merge overrides, and sort newest first
+  // Exclude messages sent on/before removal cutoff; reopen conversation if newer messages arrive
   const displayConversations = useMemo(() => {
-    const baseList = (conversations || []).filter((conv) => {
-      if (!conv) return false;
-      const convId = typeof conv.id === 'string' ? conv.id.trim() : '';
-      return !convId || !hiddenConvIdSet.has(convId);
-    });
+    const baseList = applyHiddenConversationsFilter(
+      conversations || [],
+      hiddenConvMap
+    );
 
     return baseList
       .map((conv) => {
@@ -164,7 +163,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
         const bMs = new Date(b.lastMessageTime).getTime();
         return (Number.isFinite(bMs) ? bMs : 0) - (Number.isFinite(aMs) ? aMs : 0);
       });
-  }, [conversations, statusOverrides, hiddenConvIdSet]);
+  }, [conversations, statusOverrides, hiddenConvMap]);
 
   const [activeFilter, setActiveFilter] = useState<InboxFilterType>('all');
   const [selectedConvId, setSelectedConvId] = useState<string>(
@@ -259,8 +258,8 @@ export const InboxPage: React.FC<InboxPageProps> = ({
     if (!convPendingRemoval) return;
 
     const targetId = convPendingRemoval.id;
-    const nextHiddenIds = hideConversationInInbox(workspaceId, targetId);
-    setHiddenConvIds(nextHiddenIds);
+    const nextHiddenMap = hideConversationInInbox(workspaceId, convPendingRemoval);
+    setHiddenConvMap(nextHiddenMap);
     onHideConversation?.(targetId);
 
     if (selectedConvId === targetId) {
@@ -1110,7 +1109,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
             </p>
 
             <div className="rounded-xl border border-border bg-secondary/40 px-3.5 py-2.5 text-xs text-muted-foreground leading-relaxed">
-              This is not a permanent database deletion. The conversation record, customer details, and messages remain preserved in your database and are only hidden from the Inbox view on this device for the current workspace.
+              This is not a permanent database deletion. The conversation record, customer details, and messages remain preserved in your database and are only hidden from the Inbox view on this device for the current workspace. If the customer sends a new message later, this conversation will reappear showing only messages sent after removal.
             </div>
 
             <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
