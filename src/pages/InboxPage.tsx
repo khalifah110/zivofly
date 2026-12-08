@@ -9,6 +9,9 @@ import {
   UserCheck,
   CheckCircle2,
   RotateCcw,
+  MoreVertical,
+  EyeOff,
+  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { ChannelIcon } from '../components/ChannelIcon';
@@ -16,10 +19,16 @@ import { Conversation, ConversationStatus, PlatformType } from '../types';
 import { apiFetch } from '../lib/api';
 import { AgentResponseRating } from '../components/AgentResponseRating';
 import { TakeoverSlider } from '../components/TakeoverSlider';
+import {
+  getHiddenConversationIds,
+  hideConversationInInbox,
+} from '../lib/hiddenInboxConversations';
 
 interface InboxPageProps {
+  workspaceId?: string | null;
   conversations: Conversation[];
   onUpdateConversation: (updated: Conversation) => void;
+  onHideConversation?: (conversationId: string) => void;
 }
 
 type InboxFilterType = 'all' | 'unread' | 'human_needed' | 'human_handling';
@@ -61,9 +70,52 @@ export function renderConversationStatusBadge(status: ConversationStatus) {
 }
 
 export const InboxPage: React.FC<InboxPageProps> = ({
+  workspaceId,
   conversations,
   onUpdateConversation,
+  onHideConversation,
 }) => {
+  const [hiddenConvIds, setHiddenConvIds] = useState<string[]>(() =>
+    getHiddenConversationIds(workspaceId)
+  );
+  const [openMenuConvId, setOpenMenuConvId] = useState<string | null>(null);
+  const [convPendingRemoval, setConvPendingRemoval] = useState<Conversation | null>(
+    null
+  );
+
+  // Sync hidden conversation IDs when switching workspaces
+  useEffect(() => {
+    setHiddenConvIds(getHiddenConversationIds(workspaceId));
+    setOpenMenuConvId(null);
+    setConvPendingRemoval(null);
+  }, [workspaceId]);
+
+  // Close open conversation dropdown menu or confirmation modal on Escape / outside click
+  useEffect(() => {
+    if (!openMenuConvId && !convPendingRemoval) return;
+
+    const handleMouseDown = (event: MouseEvent) => {
+      if (!openMenuConvId) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('[data-inbox-conv-menu]')) return;
+      setOpenMenuConvId(null);
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpenMenuConvId(null);
+        setConvPendingRemoval(null);
+      }
+    };
+
+    document.addEventListener('mousedown', handleMouseDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleMouseDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [openMenuConvId, convPendingRemoval]);
+
   // Frontend status/unread/reason overrides so status transitions work seamlessly
   const [statusOverrides, setStatusOverrides] = useState<
     Record<
@@ -83,9 +135,13 @@ export const InboxPage: React.FC<InboxPageProps> = ({
     }
   });
 
-  // Merge prop conversations with frontend overrides
+  const hiddenConvIdSet = useMemo(() => new Set(hiddenConvIds), [hiddenConvIds]);
+
+  // Filter out workspace-hidden conversations, then merge frontend overrides
   const displayConversations = useMemo(() => {
-    const baseList = conversations || [];
+    const baseList = (conversations || []).filter(
+      (conv) => conv && !hiddenConvIdSet.has(conv.id)
+    );
 
     return baseList.map((conv) => {
       const override = statusOverrides[conv.id];
@@ -98,7 +154,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
         unread: override.unread !== undefined ? override.unread : conv.unread,
       };
     });
-  }, [conversations, statusOverrides]);
+  }, [conversations, statusOverrides, hiddenConvIdSet]);
 
   const [activeFilter, setActiveFilter] = useState<InboxFilterType>('all');
   const [selectedConvId, setSelectedConvId] = useState<string>(
@@ -138,12 +194,15 @@ export const InboxPage: React.FC<InboxPageProps> = ({
     filteredConversations[0] ||
     displayConversations[0];
 
-  // Keep selectedConvId valid when switching filters
+  // Keep selectedConvId valid when switching filters or hiding conversations
   useEffect(() => {
-    if (
-      filteredConversations.length > 0 &&
-      !filteredConversations.some((c) => c.id === selectedConvId)
-    ) {
+    if (filteredConversations.length === 0) {
+      if (selectedConvId) {
+        setSelectedConvId('');
+      }
+      return;
+    }
+    if (!filteredConversations.some((c) => c.id === selectedConvId)) {
       setSelectedConvId(filteredConversations[0].id);
     }
   }, [activeFilter, filteredConversations, selectedConvId]);
@@ -179,10 +238,29 @@ export const InboxPage: React.FC<InboxPageProps> = ({
   };
 
   const handleSelectConversation = (conv: Conversation) => {
+    setOpenMenuConvId(null);
     setSelectedConvId(conv.id);
     if (conv.unread) {
       applyConversationUpdate({ ...conv, unread: false });
     }
+  };
+
+  const handleConfirmRemoveFromInbox = () => {
+    if (!convPendingRemoval) return;
+
+    const targetId = convPendingRemoval.id;
+    const nextHiddenIds = hideConversationInInbox(workspaceId, targetId);
+    setHiddenConvIds(nextHiddenIds);
+    onHideConversation?.(targetId);
+
+    if (selectedConvId === targetId) {
+      const nextRemaining = filteredConversations.find((c) => c.id !== targetId);
+      setSelectedConvId(nextRemaining?.id || '');
+    }
+
+    setConvPendingRemoval(null);
+    setOpenMenuConvId(null);
+    toast.success('Conversation removed from Inbox.');
   };
 
   const handleStatusChange = async (
@@ -529,13 +607,23 @@ export const InboxPage: React.FC<InboxPageProps> = ({
             filteredConversations.map((conv) => {
               const isSelected = activeConv?.id === conv.id;
               const isHumanNeeded = conv.status === 'human_needed';
+              const isMenuOpen = openMenuConvId === conv.id;
 
               return (
-                <button
+                <div
                   key={conv.id}
-                  type="button"
+                  role="button"
+                  tabIndex={0}
                   onClick={() => handleSelectConversation(conv)}
-                  className={`w-full rounded-2xl border p-4 text-left transition-all cursor-pointer ${
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      handleSelectConversation(conv);
+                    }
+                  }}
+                  className={`relative w-full rounded-2xl border p-4 text-left transition-all cursor-pointer ${
+                    isMenuOpen ? 'z-20' : ''
+                  } ${
                     isHumanNeeded
                       ? isSelected
                         ? 'border-orange-500 bg-orange-500/10 ring-1 ring-orange-500 shadow-xs'
@@ -545,7 +633,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                       : 'surface-card hover:border-border/80'
                   }`}
                 >
-                  {/* Top Row: Customer Name + Status Badge */}
+                  {/* Top Row: Customer Name + Status Badge + Three-Dot Menu */}
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-1.5 min-w-0">
                       {conv.unread && (
@@ -558,7 +646,55 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                         {conv.customerName}
                       </span>
                     </div>
-                    {renderConversationStatusBadge(conv.status)}
+                    <div className="flex items-center gap-1 shrink-0">
+                      {renderConversationStatusBadge(conv.status)}
+                      <div
+                        className="relative"
+                        data-inbox-conv-menu
+                        onClick={(e) => e.stopPropagation()}
+                        onKeyDown={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          aria-label={`Conversation options for ${conv.customerName}`}
+                          aria-haspopup="menu"
+                          aria-expanded={isMenuOpen}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setOpenMenuConvId((prev) =>
+                              prev === conv.id ? null : conv.id
+                            );
+                          }}
+                          className={`inline-flex size-6 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground transition-colors cursor-pointer ${
+                            isMenuOpen ? 'bg-accent text-foreground' : ''
+                          }`}
+                        >
+                          <MoreVertical className="size-3.5" />
+                        </button>
+
+                        {isMenuOpen && (
+                          <div
+                            role="menu"
+                            aria-label="Conversation actions"
+                            className="absolute right-0 top-full z-30 mt-1 w-48 rounded-xl border border-border bg-card p-1 shadow-lg"
+                          >
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setOpenMenuConvId(null);
+                                setConvPendingRemoval(conv);
+                              }}
+                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-foreground hover:bg-accent transition-colors cursor-pointer"
+                            >
+                              <EyeOff className="size-3.5 text-muted-foreground shrink-0" />
+                              <span>Remove from Inbox</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
                   </div>
 
                   {/* Second Row: Channel Icon + Handle + Timestamp */}
@@ -591,7 +727,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                       </span>
                     </div>
                   )}
-                </button>
+                </div>
               );
             })
           )}
@@ -918,6 +1054,75 @@ export const InboxPage: React.FC<InboxPageProps> = ({
           </div>
         )}
       </div>
+
+      {/* Remove from Inbox Confirmation Dialog */}
+      {convPendingRemoval && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="remove-from-inbox-dialog-title"
+          onClick={() => setConvPendingRemoval(null)}
+        >
+          <div
+            className="surface-card w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="size-10 rounded-xl bg-secondary border border-border flex items-center justify-center text-foreground shrink-0">
+                  <EyeOff className="size-5" />
+                </div>
+                <div>
+                  <h2
+                    id="remove-from-inbox-dialog-title"
+                    className="text-base font-semibold text-foreground"
+                  >
+                    Remove from Inbox
+                  </h2>
+                  <p className="text-xs text-muted-foreground">
+                    {convPendingRemoval.customerName} • {convPendingRemoval.customerHandle}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Close dialog"
+                onClick={() => setConvPendingRemoval(null)}
+                className="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground transition-colors cursor-pointer"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+
+            <p className="text-sm text-foreground leading-relaxed">
+              Remove this conversation from your Inbox? This will hide it from your view, but its messages and conversation history will remain stored.
+            </p>
+
+            <div className="rounded-xl border border-border bg-secondary/40 px-3.5 py-2.5 text-xs text-muted-foreground leading-relaxed">
+              This is not a permanent database deletion. The conversation record, customer details, and messages remain preserved in your database and are only hidden from the Inbox view on this device for the current workspace.
+            </div>
+
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setConvPendingRemoval(null)}
+                className="inline-flex items-center justify-center rounded-xl border border-border bg-background px-4 py-2 text-xs font-semibold text-foreground hover:bg-accent transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmRemoveFromInbox}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground hover:opacity-95 transition-opacity cursor-pointer"
+              >
+                <EyeOff className="size-3.5" />
+                <span>Remove from Inbox</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

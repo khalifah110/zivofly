@@ -33,6 +33,7 @@ import {
   saveWorkspaceNameHint,
   setActiveWorkspaceId,
 } from './lib/supabaseService';
+import { filterVisibleInboxConversations } from './lib/hiddenInboxConversations';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
 
 function normalizePathname(rawPath: string): string {
@@ -241,7 +242,12 @@ function AppContent() {
         const ct = convsRes.headers.get('content-type');
         if (ct?.includes('application/json')) {
           const cvData = await convsRes.json();
-          setConversations(Array.isArray(cvData.conversations) ? cvData.conversations : []);
+          const loadedConversations: Conversation[] = Array.isArray(cvData.conversations)
+            ? cvData.conversations
+            : [];
+          setConversations(
+            filterVisibleInboxConversations(loadedConversations, resolvedWorkspace?.id)
+          );
         }
       } else {
         setConversations([]);
@@ -450,6 +456,10 @@ function AppContent() {
     );
   };
 
+  const handleHideConversation = (hiddenConversationId: string) => {
+    setConversations((prev) => prev.filter((c) => c.id !== hiddenConversationId));
+  };
+
   // Route matching
   const renderCurrentView = () => {
     if (currentPath === '/reset-password') {
@@ -649,8 +659,10 @@ function AppContent() {
       return (
         <InboxPage
           key={activeWorkspace?.id || 'default'}
+          workspaceId={activeWorkspace?.id || null}
           conversations={conversations}
           onUpdateConversation={handleUpdateConversation}
+          onHideConversation={handleHideConversation}
         />
       );
     }
