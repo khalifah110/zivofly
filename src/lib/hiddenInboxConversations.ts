@@ -67,5 +67,10 @@ export function filterVisibleInboxConversations(
   if (hiddenIds.length === 0) return list;
 
   const hiddenSet = new Set(hiddenIds);
-  return list.filter((conv) => conv && !hiddenSet.has(conv.id));
+  return list.filter((conv) => {
+    if (!conv) return false;
+    const convId = typeof conv.id === 'string' ? conv.id.trim() : '';
+    if (!convId) return true;
+    return !hiddenSet.has(convId);
+  });
 }

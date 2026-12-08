@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Toaster, toast } from 'sonner';
 import { AlertTriangle, Loader2, RefreshCw, LogOut, User as UserIcon } from 'lucide-react';
 import { Header } from './components/Header';
@@ -91,6 +91,8 @@ function AppContent() {
   const lastWorkspaceIdRef = useRef<string | null>(null);
   const loadedUserIdRef = useRef<string | null>(null);
   const isLoadingDataRef = useRef<boolean>(false);
+  const isRefreshingConversationsRef = useRef<boolean>(false);
+  const pendingConversationsRefreshRef = useRef<boolean>(false);
 
   // Sync with browser navigation
   useEffect(() => {
@@ -422,6 +424,134 @@ function AppContent() {
       console.warn('Failed to refresh channel connections', err);
     }
   };
+
+  const refreshConversations = useCallback(
+    async (targetWorkspaceId?: string | null) => {
+      const effectiveWorkspaceId =
+        targetWorkspaceId !== undefined
+          ? targetWorkspaceId
+          : activeWorkspace?.id || lastWorkspaceIdRef.current;
+
+      if (isRefreshingConversationsRef.current) {
+        pendingConversationsRefreshRef.current = true;
+        return;
+      }
+
+      isRefreshingConversationsRef.current = true;
+      try {
+        const convsRes = await apiFetch('/api/conversations');
+        if (convsRes.ok) {
+          const ct = convsRes.headers.get('content-type');
+          if (ct?.includes('application/json')) {
+            const cvData = await convsRes.json();
+            const loadedConversations: Conversation[] = Array.isArray(
+              cvData.conversations
+            )
+              ? cvData.conversations
+              : [];
+            setConversations(
+              filterVisibleInboxConversations(
+                loadedConversations,
+                effectiveWorkspaceId
+              )
+            );
+          }
+        }
+      } catch (err) {
+        console.warn('Failed to refresh conversations', err);
+      } finally {
+        isRefreshingConversationsRef.current = false;
+        if (pendingConversationsRefreshRef.current) {
+          pendingConversationsRefreshRef.current = false;
+          void refreshConversations(effectiveWorkspaceId);
+        }
+      }
+    },
+    [activeWorkspace?.id]
+  );
+
+  // Realtime sync for new conversations and incoming/AI messages in the active workspace
+  useEffect(() => {
+    if (!supabase || !user?.id || !activeWorkspace?.id) return;
+
+    const workspaceId = activeWorkspace.id;
+    let debounceTimer: number | null = null;
+
+    const scheduleConversationRefresh = () => {
+      if (debounceTimer !== null) {
+        window.clearTimeout(debounceTimer);
+      }
+      debounceTimer = window.setTimeout(() => {
+        debounceTimer = null;
+        void refreshConversations(workspaceId);
+      }, 250);
+    };
+
+    const channel = supabase
+      .channel(`zivofly-inbox-sync-${workspaceId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'conversations',
+          filter: `workspace_id=eq.${workspaceId}`,
+        },
+        () => {
+          scheduleConversationRefresh();
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'messages',
+          filter: `workspace_id=eq.${workspaceId}`,
+        },
+        () => {
+          scheduleConversationRefresh();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      if (debounceTimer !== null) {
+        window.clearTimeout(debounceTimer);
+      }
+      void supabase.removeChannel(channel);
+    };
+  }, [user?.id, activeWorkspace?.id, refreshConversations]);
+
+  // Refresh Inbox conversations on route entry, tab focus, and lightweight polling fallback
+  useEffect(() => {
+    if (!user?.id || !activeWorkspace?.id) return;
+    if (currentPath !== '/inbox') return;
+
+    const workspaceId = activeWorkspace.id;
+    void refreshConversations(workspaceId);
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshConversations(workspaceId);
+      }
+    };
+
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+    const pollInterval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void refreshConversations(workspaceId);
+      }
+    }, 4000);
+
+    return () => {
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.clearInterval(pollInterval);
+    };
+  }, [currentPath, user?.id, activeWorkspace?.id, refreshConversations]);
 
   const handleConnectionUpdated = (updated: ChannelConnection) => {
     setConnections((prev) =>

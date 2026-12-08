@@ -137,23 +137,33 @@ export const InboxPage: React.FC<InboxPageProps> = ({
 
   const hiddenConvIdSet = useMemo(() => new Set(hiddenConvIds), [hiddenConvIds]);
 
-  // Filter out workspace-hidden conversations, then merge frontend overrides
+  // Filter out workspace-hidden conversations (strictly by conversation ID), merge overrides, and sort newest first
   const displayConversations = useMemo(() => {
-    const baseList = (conversations || []).filter(
-      (conv) => conv && !hiddenConvIdSet.has(conv.id)
-    );
-
-    return baseList.map((conv) => {
-      const override = statusOverrides[conv.id];
-      if (!override) return conv;
-      return {
-        ...conv,
-        status: override.status ?? conv.status,
-        handoffReason:
-          override.handoffReason !== undefined ? override.handoffReason : conv.handoffReason,
-        unread: override.unread !== undefined ? override.unread : conv.unread,
-      };
+    const baseList = (conversations || []).filter((conv) => {
+      if (!conv) return false;
+      const convId = typeof conv.id === 'string' ? conv.id.trim() : '';
+      return !convId || !hiddenConvIdSet.has(convId);
     });
+
+    return baseList
+      .map((conv) => {
+        const override = statusOverrides[conv.id];
+        if (!override) return conv;
+        return {
+          ...conv,
+          status: override.status ?? conv.status,
+          handoffReason:
+            override.handoffReason !== undefined
+              ? override.handoffReason
+              : conv.handoffReason,
+          unread: override.unread !== undefined ? override.unread : conv.unread,
+        };
+      })
+      .sort((a, b) => {
+        const aMs = new Date(a.lastMessageTime).getTime();
+        const bMs = new Date(b.lastMessageTime).getTime();
+        return (Number.isFinite(bMs) ? bMs : 0) - (Number.isFinite(aMs) ? aMs : 0);
+      });
   }, [conversations, statusOverrides, hiddenConvIdSet]);
 
   const [activeFilter, setActiveFilter] = useState<InboxFilterType>('all');

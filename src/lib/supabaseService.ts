@@ -3582,11 +3582,12 @@ export async function getSupabaseConversations(userId: string): Promise<Conversa
     (row: any) => !isTestConversationRow(row)
   );
 
-  return realCustomerRows.map((row: any) => {
+  const mapped = realCustomerRows.map((row: any) => {
     const meta = row.metadata || {};
     const convFeedback = feedbackByConversationId.get(row.id);
 
     const sortedMessages = (row.messages || [])
+      .slice()
       .sort(
         (a: any, b: any) =>
           new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
@@ -3628,6 +3629,20 @@ export async function getSupabaseConversations(userId: string): Promise<Conversa
         ? row.status
         : 'agent_active';
 
+    const candidateTimes = [
+      row.last_message_at,
+      latestMsg?.timestamp,
+      row.updated_at,
+      row.created_at,
+    ]
+      .map((t) => (typeof t === 'string' && t ? new Date(t).getTime() : NaN))
+      .filter((ms) => Number.isFinite(ms));
+
+    const resolvedLastMessageTime =
+      candidateTimes.length > 0
+        ? new Date(Math.max(...candidateTimes)).toISOString()
+        : new Date().toISOString();
+
     return {
       id: row.id,
       agentId: row.agent_id || '',
@@ -3637,7 +3652,7 @@ export async function getSupabaseConversations(userId: string): Promise<Conversa
       customerHandle: row.customer_handle || '',
       customerAvatar: meta.customerAvatar,
       lastMessageText: latestMsg?.text || meta.lastMessageText || '',
-      lastMessageTime: row.last_message_at || row.created_at || new Date().toISOString(),
+      lastMessageTime: resolvedLastMessageTime,
       unread: meta.unread ?? false,
       status: resolvedStatus,
       handoffReason:
@@ -3657,6 +3672,12 @@ export async function getSupabaseConversations(userId: string): Promise<Conversa
       feedbackId: convFeedback ? convFeedback.id : undefined,
       messages: sortedMessages,
     };
+  });
+
+  return mapped.sort((a, b) => {
+    const aMs = new Date(a.lastMessageTime).getTime();
+    const bMs = new Date(b.lastMessageTime).getTime();
+    return (Number.isFinite(bMs) ? bMs : 0) - (Number.isFinite(aMs) ? aMs : 0);
   });
 }
 
