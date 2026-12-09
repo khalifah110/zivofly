@@ -26,7 +26,7 @@ import {
   WhatsAppEmbeddedSignupPayload,
 } from '../lib/metaWhatsAppEmbeddedSignup';
 import { connectWhatsAppEmbeddedSignup, updateSupabaseConnection } from '../lib/supabaseService';
-import { connectInstagramWithPopup } from '../lib/instagramLogin';
+import { beginInstagramLogin, consumeInstagramLoginResult } from '../lib/instagramLogin';
 
 interface ConnectChannelPageProps {
   channelKey: string;
@@ -397,21 +397,35 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
     if (instagramConnecting) return;
     setInstagramConnecting(true);
     setInstagramError(null);
-    connectInstagramWithPopup({ workspaceId, agentId: selectedAgentId || null })
-      .then((result) => {
-        setInstagramLogin(result);
-        if (result.username) setAccountHandle(`@${result.username}`);
-        toast.success(
-          result.username ? `Connected @${result.username}` : 'Instagram account connected'
-        );
-      })
-      .catch((err) => {
-        const message = err instanceof Error ? err.message : 'Instagram connection failed.';
-        setInstagramError(message);
-        toast.error(message);
-      })
-      .finally(() => setInstagramConnecting(false));
+    // Sends this tab to Instagram; it comes back to this page when done.
+    beginInstagramLogin({ workspaceId, agentId: selectedAgentId || null }).catch((err) => {
+      const message = err instanceof Error ? err.message : 'Could not start Instagram login.';
+      setInstagramError(message);
+      toast.error(message);
+      setInstagramConnecting(false);
+    });
   };
+
+  // Pick up the result when Instagram sends the user back to this page.
+  useEffect(() => {
+    if (channel.key !== 'instagram') return;
+    const result = consumeInstagramLoginResult();
+    if (!result) return;
+    if (result.agentId) setSelectedAgentId(result.agentId);
+    if (result.status === 'success' && result.connectionId) {
+      setInstagramLogin({ connectionId: result.connectionId, username: result.username });
+      if (result.username) setAccountHandle(`@${result.username}`);
+      toast.success(
+        result.username ? `Connected @${result.username}` : 'Instagram account connected'
+      );
+      void onRefreshConnections?.();
+    } else {
+      const message = result.message || 'Instagram connection failed.';
+      setInstagramError(message);
+      toast.error(message);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [channel.key]);
 
   const handleNext = () => {
     if (isWhatsApp) {

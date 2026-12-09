@@ -3,98 +3,72 @@ import { startInstagramBusinessLogin } from './supabaseService';
 /**
  * Real Instagram Business Login (Instagram API with Instagram Login).
  *
- * Opens Instagram in a popup so the connect wizard keeps its state. The
- * `instagram-oauth` edge function finishes the login and redirects the popup to
- * /instagram-connected, where `handleInstagramPopupReturn` (called from main.tsx)
- * hands the result back to this window and closes the popup.
+ * Uses a same-tab redirect (not a popup): instagram.com cuts the link between a
+ * popup and the page that opened it, so a popup cannot report back reliably.
+ *
+ * 1. `beginInstagramLogin` remembers the chosen agent and sends the tab to Instagram.
+ * 2. The `instagram-oauth` edge function finishes the login and redirects to
+ *    /instagram-connected.
+ * 3. `handleInstagramLoginReturn` (called from main.tsx) saves the result and returns
+ *    the tab to /connect/instagram.
+ * 4. The connect page reads it with `consumeInstagramLoginResult`.
  */
 
-export const INSTAGRAM_POPUP_MESSAGE = 'zivofly-instagram-login';
 const RETURN_PATH = '/instagram-connected';
+const PENDING_KEY = 'zivofly_instagram_login_pending';
+const RESULT_KEY = 'zivofly_instagram_login_result';
 
-export interface InstagramLoginResult {
+export interface InstagramLoginReturn {
+  status: 'success' | 'error';
   connectionId: string;
   username: string;
+  message: string;
+  agentId: string;
 }
 
-/** Runs inside the popup when Instagram has sent the user back. Returns true if handled. */
-export function handleInstagramPopupReturn(): boolean {
+export async function beginInstagramLogin(params: {
+  workspaceId?: string | null;
+  agentId?: string | null;
+}): Promise<void> {
+  const authorizeUrl = await startInstagramBusinessLogin(params);
+  try {
+    sessionStorage.setItem(PENDING_KEY, JSON.stringify({ agentId: params.agentId || '' }));
+  } catch {
+    // Storage unavailable: the agent can still be picked again after returning.
+  }
+  window.location.assign(authorizeUrl);
+}
+
+/** Runs before the app renders. Returns true when this page load is the Instagram return. */
+export function handleInstagramLoginReturn(): boolean {
   if (typeof window === 'undefined' || window.location.pathname !== RETURN_PATH) return false;
   const params = new URLSearchParams(window.location.search);
-  const payload = {
-    type: INSTAGRAM_POPUP_MESSAGE,
-    status: params.get('status') || 'error',
-    connectionId: params.get('connection_id') || '',
-    username: params.get('username') || '',
-    message: params.get('message') || '',
-  };
-  if (window.opener && !window.opener.closed) {
-    window.opener.postMessage(payload, window.location.origin);
-    window.close();
-    return true;
+  let agentId = '';
+  try {
+    agentId = JSON.parse(sessionStorage.getItem(PENDING_KEY) || '{}')?.agentId || '';
+    sessionStorage.removeItem(PENDING_KEY);
+    const result: InstagramLoginReturn = {
+      status: params.get('status') === 'success' ? 'success' : 'error',
+      connectionId: params.get('connection_id') || '',
+      username: params.get('username') || '',
+      message: params.get('message') || '',
+      agentId,
+    };
+    sessionStorage.setItem(RESULT_KEY, JSON.stringify(result));
+  } catch {
+    // Ignore storage errors; the connect page will simply show the sign-in button again.
   }
-  // Opened without a parent window: go back to the dashboard.
-  window.location.replace('/dashboard');
+  window.location.replace('/connect/instagram');
   return true;
 }
 
-/**
- * Must be called directly from a click so the browser allows the popup.
- */
-export function connectInstagramWithPopup(params: {
-  workspaceId?: string | null;
-  agentId?: string | null;
-}): Promise<InstagramLoginResult> {
-  const width = 520;
-  const height = 720;
-  const left = Math.max(0, window.screenX + (window.outerWidth - width) / 2);
-  const top = Math.max(0, window.screenY + (window.outerHeight - height) / 2);
-  const popup = window.open(
-    'about:blank',
-    'zivofly-instagram-login',
-    `width=${width},height=${height},left=${left},top=${top}`
-  );
-  if (!popup) {
-    return Promise.reject(
-      new Error('Your browser blocked the Instagram window. Please allow popups and try again.')
-    );
+export function consumeInstagramLoginResult(): InstagramLoginReturn | null {
+  try {
+    const raw = sessionStorage.getItem(RESULT_KEY);
+    if (!raw) return null;
+    sessionStorage.removeItem(RESULT_KEY);
+    return JSON.parse(raw) as InstagramLoginReturn;
+  } catch {
+    return null;
   }
-
-  return new Promise<InstagramLoginResult>((resolve, reject) => {
-    let settled = false;
-    const finish = (fn: () => void) => {
-      if (settled) return;
-      settled = true;
-      window.removeEventListener('message', onMessage);
-      window.clearInterval(closedTimer);
-      fn();
-    };
-
-    const onMessage = (event: MessageEvent) => {
-      if (event.origin !== window.location.origin) return;
-      const data = event.data;
-      if (!data || data.type !== INSTAGRAM_POPUP_MESSAGE) return;
-      if (data.status === 'success' && data.connectionId) {
-        finish(() => resolve({ connectionId: data.connectionId, username: data.username || '' }));
-      } else {
-        finish(() => reject(new Error(data.message || 'Instagram connection failed.')));
-      }
-    };
-    window.addEventListener('message', onMessage);
-
-    const closedTimer = window.setInterval(() => {
-      if (popup.closed) {
-        finish(() => reject(new Error('The Instagram window was closed before finishing.')));
-      }
-    }, 600);
-
-    startInstagramBusinessLogin(params)
-      .then((authorizeUrl) => {
-        if (!settled) popup.location.href = authorizeUrl;
-      })
-      .catch((err) => {
-        popup.close();
-        finish(() => reject(err instanceof Error ? err : new Error('Could not start Instagram login.')));
-      });
-  });
 }
