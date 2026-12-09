@@ -576,6 +576,7 @@ export function mapSupabaseConnectionToFrontend(row: any, userId = ''): ChannelC
     reply_comments: row.reply_comments ?? false,
     reply_tags: row.reply_tags ?? false,
     comment_keywords: row.comment_keywords || [],
+    comment_rules: Array.isArray(row.settings?.comment_rules) ? row.settings.comment_rules : [],
     tag_accounts: row.tag_accounts || [],
     always_on: row.always_on ?? true,
     active_from: row.active_from ? String(row.active_from).slice(0, 5) : '08:00',
@@ -1757,6 +1758,24 @@ export async function updateSupabaseConnection(
   if (updates.active_to !== undefined) payload.active_to = updates.active_to;
   if (updates.active_days !== undefined) payload.active_days = updates.active_days;
   if (updates.timezone !== undefined) payload.timezone = updates.timezone;
+
+  // Comment reply rules live in settings.comment_rules; keep the other settings keys.
+  if (updates.comment_rules !== undefined) {
+    const { data: current } = await supabase
+      .from('channel_connections')
+      .select('settings')
+      .eq('id', connId)
+      .maybeSingle();
+    const rules = (updates.comment_rules || [])
+      .map((r) => ({
+        keyword: String(r.keyword || '').trim(),
+        reply: String(r.reply || '').trim(),
+        send_dm: r.send_dm !== false,
+        reply_publicly: r.reply_publicly === true,
+      }))
+      .filter((r) => r.keyword);
+    payload.settings = { ...(current?.settings || {}), comment_rules: rules };
+  }
 
   const { data, error } = await supabase
     .from('channel_connections')

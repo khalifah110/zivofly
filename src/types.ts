@@ -525,6 +525,14 @@ export interface Conversation {
   missedMessagesCountWhilePaused?: number;
 }
 
+/** Instagram comment automation rule: when a comment contains `keyword`, reply with `reply`. */
+export interface CommentReplyRule {
+  keyword: string;
+  reply: string;
+  send_dm: boolean;
+  reply_publicly: boolean;
+}
+
 export interface ChannelConnection {
   id: string;
   user_id: string;
@@ -541,6 +549,7 @@ export interface ChannelConnection {
   reply_comments: boolean;
   reply_tags: boolean;
   comment_keywords: string[];
+  comment_rules?: CommentReplyRule[];
   tag_accounts: string[];
   always_on: boolean;
   active_from: string;

@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { AlertCircle, AlertTriangle, Loader2, RefreshCw, Unplug, X } from 'lucide-react';
+import { AlertCircle, AlertTriangle, Loader2, Plus, RefreshCw, Trash2, Unplug, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { CHANNELS } from '../lib/channels';
-import { Agent, ChannelConnection } from '../types';
+import { Agent, ChannelConnection, CommentReplyRule } from '../types';
 import { apiFetch } from '../lib/api';
 import { disconnectWhatsAppConnection } from '../lib/supabaseService';
 
@@ -42,6 +42,9 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
     timezone: 'America/New_York',
   });
 
+  // Instagram comment automation: "if a comment contains X, reply with Y"
+  const [commentRules, setCommentRules] = useState<CommentReplyRule[]>([]);
+
   const [saving, setSaving] = useState(false);
   const [isDisconnectDialogOpen, setIsDisconnectDialogOpen] = useState(false);
   const [isDisconnecting, setIsDisconnecting] = useState(false);
@@ -63,8 +66,22 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
         active_days: connection.active_days || [0, 1, 2, 3, 4, 5, 6],
         timezone: connection.timezone || 'America/New_York',
       });
+      setCommentRules(
+        connection.comment_rules && connection.comment_rules.length > 0
+          ? connection.comment_rules
+          : (connection.comment_keywords || []).map((keyword) => ({
+              keyword,
+              reply: '',
+              send_dm: true,
+              reply_publicly: false,
+            }))
+      );
     }
   }, [connection]);
+
+  const updateRule = (index: number, changes: Partial<CommentReplyRule>) => {
+    setCommentRules((prev) => prev.map((r, i) => (i === index ? { ...r, ...changes } : r)));
+  };
 
   if (!connection) {
     return (
@@ -96,6 +113,21 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
           .map((s) => s.trim())
           .filter(Boolean),
       };
+
+      if (connection.channel === 'instagram') {
+        const cleanRules = commentRules
+          .map((r) => ({ ...r, keyword: r.keyword.trim(), reply: r.reply.trim() }))
+          .filter((r) => r.keyword);
+        if (cleanRules.some((r) => !r.send_dm && !r.reply_publicly)) {
+          toast.error('Each comment rule needs "Send as DM" or "Reply under comment" turned on');
+          setSaving(false);
+          return;
+        }
+        Object.assign(payload, {
+          comment_rules: cleanRules,
+          comment_keywords: cleanRules.map((r) => r.keyword),
+        });
+      }
 
       const res = await apiFetch(`/api/connections/${connection.id}`, {
         method: 'PUT',
@@ -306,7 +338,91 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
                 />
               </div>
 
-              {form.reply_comments && (
+              {form.reply_comments && connection.channel === 'instagram' && (
+                <div className="space-y-3 pt-1">
+                  <div>
+                    <div className="text-xs font-medium text-foreground">Comment reply rules</div>
+                    <div className="text-xs text-muted-foreground">
+                      When a comment contains the keyword, Zivofly sends your reply. Leave the
+                      reply empty to let the AI agent write it.
+                    </div>
+                  </div>
+
+                  {commentRules.map((rule, index) => (
+                    <div
+                      key={index}
+                      className="rounded-lg border border-border bg-background p-3 space-y-2.5"
+                    >
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          aria-label="Keyword"
+                          placeholder="Keyword, e.g. TEST"
+                          value={rule.keyword}
+                          onChange={(e) => updateRule(index, { keyword: e.target.value })}
+                          className="w-40 rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none"
+                        />
+                        <input
+                          type="text"
+                          aria-label="Reply"
+                          placeholder="Reply, e.g. Noted! Check your DMs"
+                          value={rule.reply}
+                          onChange={(e) => updateRule(index, { reply: e.target.value })}
+                          className="flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          aria-label="Remove rule"
+                          onClick={() =>
+                            setCommentRules((prev) => prev.filter((_, i) => i !== index))
+                          }
+                          className="rounded-lg p-2 text-muted-foreground hover:text-foreground hover:bg-accent transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="size-4" />
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
+                        <label className="flex items-center gap-1.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={rule.send_dm}
+                            onChange={(e) => updateRule(index, { send_dm: e.target.checked })}
+                            className="size-3.5 accent-primary"
+                          />
+                          Send as DM
+                        </label>
+                        <label className="flex items-center gap-1.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={rule.reply_publicly}
+                            onChange={(e) =>
+                              updateRule(index, { reply_publicly: e.target.checked })
+                            }
+                            className="size-3.5 accent-primary"
+                          />
+                          Reply under the comment
+                        </label>
+                      </div>
+                    </div>
+                  ))}
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCommentRules((prev) => [
+                        ...prev,
+                        { keyword: '', reply: '', send_dm: true, reply_publicly: false },
+                      ])
+                    }
+                    className="flex items-center gap-1.5 rounded-lg border border-border bg-background hover:bg-accent px-3 py-2 text-xs font-medium text-foreground transition-colors cursor-pointer"
+                  >
+                    <Plus className="size-3.5" />
+                    Add rule
+                  </button>
+                </div>
+              )}
+
+              {form.reply_comments && connection.channel !== 'instagram' && (
                 <div className="space-y-1.5 pt-1">
                   <label
                     htmlFor="keywords"
