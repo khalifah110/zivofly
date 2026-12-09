@@ -3854,6 +3854,61 @@ export async function sendSupabaseMessage(
   };
 }
 
+/**
+ * Sends a human agent's Inbox reply.
+ * - WhatsApp conversations: calls the `whatsapp-send` Edge Function, which delivers the
+ *   message through Meta and saves it in `messages` (with delivery_status sent/failed).
+ * - Any other conversation: saves to the database only (same as before).
+ * Throws with a readable message when WhatsApp delivery fails.
+ */
+export async function sendSupabaseHumanReply(
+  conversationId: string,
+  text: string,
+  userId?: string
+): Promise<ChatMessage> {
+  if (!supabase) throw new Error('Supabase client not configured');
+
+  const { data: conv } = await supabase
+    .from('conversations')
+    .select('connection_id')
+    .eq('id', conversationId)
+    .maybeSingle();
+
+  let channel: string | null = null;
+  if (conv?.connection_id) {
+    const { data: conn } = await supabase
+      .from('channel_connections')
+      .select('channel')
+      .eq('id', conv.connection_id)
+      .maybeSingle();
+    channel = conn?.channel ?? null;
+  }
+
+  if (channel !== 'whatsapp') {
+    return sendSupabaseMessage(conversationId, text, 'human', userId);
+  }
+
+  const { data, error, response } = await supabase.functions.invoke('whatsapp-send', {
+    body: { conversation_id: conversationId, text },
+  });
+  if (error || !data || data.success !== true) {
+    const message = await extractEdgeFunctionErrorMessage(error, response, data);
+    throw new Error(
+      message === 'Failed to connect WhatsApp Business Account. Please try again.'
+        ? 'Failed to send the WhatsApp reply. Please try again.'
+        : message
+    );
+  }
+
+  const m = data.message || {};
+  return {
+    id: m.id || `msg_${Date.now()}`,
+    sender: 'human',
+    text: m.content ?? text,
+    timestamp: m.created_at || new Date().toISOString(),
+  };
+}
+
 // ==========================================
 // GOOGLE WORKSPACE OAUTH & INTEGRATION CONNECTIONS
 // ==========================================
