@@ -25,7 +25,8 @@ import {
   ActiveWhatsAppSignupHandle,
   WhatsAppEmbeddedSignupPayload,
 } from '../lib/metaWhatsAppEmbeddedSignup';
-import { connectWhatsAppEmbeddedSignup } from '../lib/supabaseService';
+import { connectWhatsAppEmbeddedSignup, updateSupabaseConnection } from '../lib/supabaseService';
+import { connectInstagramWithPopup } from '../lib/instagramLogin';
 
 interface ConnectChannelPageProps {
   channelKey: string;
@@ -55,6 +56,7 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
   const channel = CHANNELS[channelKey] || CHANNELS.whatsapp;
   const isWhatsApp = channel.key === 'whatsapp';
   const isCall = channel.key === 'call';
+  const isInstagramChannel = channel.key === 'instagram';
   const isMeta =
     channel.key === 'instagram' ||
     channel.key === 'messenger' ||
@@ -95,6 +97,14 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
   const [pinValidationError, setPinValidationError] = useState<string | null>(null);
   const activeSignupRef = useRef<ActiveWhatsAppSignupHandle | null>(null);
   const pendingMetaSignupRef = useRef<WhatsAppEmbeddedSignupPayload | null>(null);
+
+  // Real Instagram Business Login state
+  const [instagramConnecting, setInstagramConnecting] = useState(false);
+  const [instagramError, setInstagramError] = useState<string | null>(null);
+  const [instagramLogin, setInstagramLogin] = useState<{
+    connectionId: string;
+    username: string;
+  } | null>(null);
 
   const [selectedAgentId, setSelectedAgentId] = useState(agents[0]?.id || '');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -383,6 +393,26 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
     toast.success('Confirmed in the secure Meta window!');
   };
 
+  const handleConnectInstagram = () => {
+    if (instagramConnecting) return;
+    setInstagramConnecting(true);
+    setInstagramError(null);
+    connectInstagramWithPopup({ workspaceId, agentId: selectedAgentId || null })
+      .then((result) => {
+        setInstagramLogin(result);
+        if (result.username) setAccountHandle(`@${result.username}`);
+        toast.success(
+          result.username ? `Connected @${result.username}` : 'Instagram account connected'
+        );
+      })
+      .catch((err) => {
+        const message = err instanceof Error ? err.message : 'Instagram connection failed.';
+        setInstagramError(message);
+        toast.error(message);
+      })
+      .finally(() => setInstagramConnecting(false));
+  };
+
   const handleNext = () => {
     if (isWhatsApp) {
       if (step === 0) {
@@ -401,6 +431,10 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
       return;
     }
 
+    if (channel.key === 'instagram' && step === 0 && !instagramLogin) {
+      toast.error('Please sign in with Instagram first');
+      return;
+    }
     if (step === 0 && !accountHandle.trim()) {
       toast.error('Please enter an account or phone number');
       return;
@@ -419,6 +453,29 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
 
   const handleFinishNonWhatsApp = async () => {
     setIsSubmitting(true);
+
+    // Real Instagram: the connection already exists, so just save the chosen agent and settings.
+    if (channel.key === 'instagram' && instagramLogin) {
+      try {
+        const updated = await updateSupabaseConnection(instagramLogin.connectionId, {
+          agent_id: selectedAgentId || null,
+          status: 'connected',
+          reply_dms: true,
+          reply_comments: true,
+          reply_tags: true,
+          always_on: true,
+        });
+        onConnectionCreated(updated);
+        await onRefreshConnections?.();
+        toast.success(`Connected ${channel.name} successfully!`);
+        onNavigate('/dashboard');
+      } catch {
+        toast.error('Could not complete setup. Please try again.');
+      } finally {
+        setIsSubmitting(false);
+      }
+      return;
+    }
 
     try {
       const connRes = await apiFetch('/api/connections', {
@@ -894,6 +951,100 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
                   )}
                 </p>
 
+                {isInstagramChannel ? (
+                  !instagramLogin ? (
+                    <div className="rounded-xl border border-border bg-secondary/30 p-5 space-y-4">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2.5">
+                          <div className="size-8 rounded-full bg-[#0866FF]/10 text-[#0866FF] flex items-center justify-center font-bold text-xs">
+                            M
+                          </div>
+                          <div>
+                            <h3 className="text-sm font-semibold text-foreground">
+                              Instagram Business Login
+                            </h3>
+                            <p className="text-xs text-muted-foreground">
+                              Official authorization window via Meta Platforms
+                            </p>
+                          </div>
+                        </div>
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-600 border border-amber-500/20">
+                          <Lock className="size-3" />
+                          Pending
+                        </span>
+                      </div>
+
+                      {instagramError && (
+                        <div className="flex items-start gap-2 rounded-lg border border-red-500/20 bg-red-500/5 p-3 text-xs text-red-600">
+                          <AlertCircle className="size-4 shrink-0" />
+                          <span>{instagramError}</span>
+                        </div>
+                      )}
+
+                      <button
+                        type="button"
+                        id="instagram-login-btn"
+                        onClick={handleConnectInstagram}
+                        disabled={instagramConnecting}
+                        className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#0866FF] hover:bg-[#0055D6] py-3 px-4 text-sm font-semibold text-white shadow-sm transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                      >
+                        {instagramConnecting ? (
+                          <>
+                            <Loader2 className="size-4 animate-spin" />
+                            <span>Waiting for Instagram…</span>
+                          </>
+                        ) : (
+                          <>
+                            <span>Sign in with Instagram</span>
+                            <ExternalLink className="size-4" />
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-5 space-y-4">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2.5">
+                          <div className="size-8 rounded-full bg-emerald-500/20 text-emerald-600 flex items-center justify-center">
+                            <CheckCircle2 className="size-5" />
+                          </div>
+                          <div>
+                            <h3 className="text-sm font-semibold text-foreground">
+                              Instagram Account Connected
+                            </h3>
+                            <p className="text-xs text-muted-foreground">
+                              Verified via Instagram Business Login
+                            </p>
+                          </div>
+                        </div>
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-600 border border-emerald-500/20">
+                          <Check className="size-3" />
+                          Authorized
+                        </span>
+                      </div>
+
+                      <div className="rounded-lg bg-background/80 border border-emerald-500/20 p-3 space-y-1.5 text-xs">
+                        <div className="flex justify-between">
+                          <span className="text-muted-foreground">Verified Handle:</span>
+                          <span className="font-medium text-foreground">
+                            {instagramLogin.username ? `@${instagramLogin.username}` : 'Connected'}
+                          </span>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        id="instagram-relogin-btn"
+                        onClick={handleConnectInstagram}
+                        disabled={instagramConnecting}
+                        className="w-full flex items-center justify-center gap-2 rounded-xl border border-border bg-background hover:bg-accent py-2 px-3 text-xs font-medium text-foreground transition-colors cursor-pointer"
+                      >
+                        <RefreshCw className="size-3.5" />
+                        <span>Switch Instagram account</span>
+                      </button>
+                    </div>
+                  )
+                ) : (
                 <div className="space-y-2 pt-2">
                   <label htmlFor="account" className="text-xs font-medium text-foreground">
                     {channel.key === 'instagram'
@@ -919,6 +1070,7 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
                     className="w-full rounded-lg border border-border bg-background px-3.5 py-2.5 text-sm text-foreground focus:border-primary focus:outline-none"
                   />
                 </div>
+                )}
               </div>
             )}
 

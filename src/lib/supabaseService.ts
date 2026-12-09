@@ -1981,6 +1981,50 @@ export async function connectWhatsAppEmbeddedSignup(
 }
 
 /**
+ * Asks the `instagram-oauth` Supabase Edge Function for a real Instagram Business Login
+ * link (Instagram API with Instagram Login). The signed-in owner opens the link in a
+ * popup; Instagram then sends the user back to the edge function, which stores the
+ * connection and redirects the popup to /instagram-connected.
+ */
+export async function startInstagramBusinessLogin(params: {
+  workspaceId?: string | null;
+  agentId?: string | null;
+}): Promise<string> {
+  if (!supabase) throw new Error('Supabase client not configured');
+
+  const isValidUuid = (val?: string | null) =>
+    Boolean(val && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val));
+
+  const { data: sessionData } = await supabase.auth.getSession();
+  const session = sessionData?.session;
+  if (!session?.access_token || !session?.user?.id) {
+    throw new Error('Your session has expired. Please sign in again to connect Instagram.');
+  }
+
+  let workspaceId = params.workspaceId?.trim() || '';
+  if (!isValidUuid(workspaceId)) {
+    const ownerWorkspace = await getOwnerWorkspace(session.user.id);
+    workspaceId = ownerWorkspace?.id || '';
+  }
+  if (!isValidUuid(workspaceId)) {
+    throw new Error('A valid active workspace is required before connecting Instagram.');
+  }
+
+  const { data, error, response } = await supabase.functions.invoke('instagram-oauth', {
+    body: {
+      workspace_id: workspaceId,
+      agent_id: isValidUuid(params.agentId) ? params.agentId : null,
+    },
+  });
+
+  if (error || !data || data.success !== true || typeof data.authorize_url !== 'string') {
+    const message = await extractEdgeFunctionErrorMessage(error, response, data);
+    throw new Error(message);
+  }
+  return data.authorize_url;
+}
+
+/**
  * Disconnects a WhatsApp channel connection by invoking the deployed `whatsapp-disconnect`
  * Supabase Edge Function using the signed-in workspace owner's session.
  *
