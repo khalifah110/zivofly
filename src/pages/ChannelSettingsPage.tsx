@@ -443,47 +443,6 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
                 </div>
               )}
 
-              {connection.channel === 'instagram' && (
-                <>
-                  <div className="flex items-center justify-between border-b border-border pb-4">
-                    <div>
-                      <div className="text-sm font-medium text-foreground">Tags</div>
-                      <div className="text-xs text-muted-foreground">
-                        Respond when people tag your account.
-                      </div>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={form.reply_tags}
-                      onChange={(e) =>
-                        setForm((prev) => ({ ...prev, reply_tags: e.target.checked }))
-                      }
-                      className="size-4 accent-primary"
-                    />
-                  </div>
-
-                  {form.reply_tags && (
-                    <div className="space-y-1.5 pt-1">
-                      <label
-                        htmlFor="tagAccounts"
-                        className="text-xs font-medium text-foreground"
-                      >
-                        Only from these accounts (optional)
-                      </label>
-                      <input
-                        id="tagAccounts"
-                        type="text"
-                        placeholder="@vip_client, @partner_store"
-                        value={form.tag_accounts}
-                        onChange={(e) =>
-                          setForm((prev) => ({ ...prev, tag_accounts: e.target.value }))
-                        }
-                        className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none"
-                      />
-                    </div>
-                  )}
-                </>
-              )}
             </>
           )}
         </div>
