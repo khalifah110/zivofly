@@ -3591,7 +3591,7 @@ export async function getSupabaseConversations(userId: string): Promise<Conversa
   const [{ data, error }, { data: feedbackRows }] = await Promise.all([
     supabase
       .from('conversations')
-      .select('*, messages(*)')
+      .select('*, messages(*), channel_connections(channel)')
       .eq('workspace_id', workspaceId)
       .order('last_message_at', { ascending: false }),
     supabase
@@ -3691,7 +3691,8 @@ export async function getSupabaseConversations(userId: string): Promise<Conversa
       id: row.id,
       agentId: row.agent_id || '',
       userId,
-      platform: meta.platform || 'whatsapp',
+      // Use the real channel of the conversation's connection (WhatsApp, Instagram, ...).
+      platform: meta.platform || row.channel_connections?.channel || 'whatsapp',
       customerName: row.customer_name || 'Customer',
       customerHandle: row.customer_handle || '',
       customerAvatar: meta.customerAvatar,
@@ -3902,8 +3903,9 @@ export async function sendSupabaseMessage(
  * Sends a human agent's Inbox reply.
  * - WhatsApp conversations: calls the `whatsapp-send` Edge Function, which delivers the
  *   message through Meta and saves it in `messages` (with delivery_status sent/failed).
+ * - Instagram conversations: calls the `instagram-send` Edge Function the same way.
  * - Any other conversation: saves to the database only (same as before).
- * Throws with a readable message when WhatsApp delivery fails.
+ * Throws with a readable message when delivery fails.
  */
 export async function sendSupabaseHumanReply(
   conversationId: string,
@@ -3926,6 +3928,23 @@ export async function sendSupabaseHumanReply(
       .eq('id', conv.connection_id)
       .maybeSingle();
     channel = conn?.channel ?? null;
+  }
+
+  if (channel === 'instagram') {
+    const { data, error, response } = await supabase.functions.invoke('instagram-send', {
+      body: { conversation_id: conversationId, text },
+    });
+    if (error || !data || data.success !== true) {
+      const message = await extractEdgeFunctionErrorMessage(error, response, data);
+      throw new Error(message || 'Failed to send the Instagram reply. Please try again.');
+    }
+    const m = data.message || {};
+    return {
+      id: m.id || `msg_${Date.now()}`,
+      sender: 'human',
+      text: m.content ?? text,
+      timestamp: m.created_at || new Date().toISOString(),
+    };
   }
 
   if (channel !== 'whatsapp') {
