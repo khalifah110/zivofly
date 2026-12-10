@@ -87,7 +87,7 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
           <ul className="list-disc pl-5 space-y-1.5 text-xs sm:text-sm text-muted-foreground leading-relaxed">
             <li>WhatsApp Business Platform.</li>
             <li>Instagram API (Instagram professional accounts connected through Facebook Login for Business / Instagram Login).</li>
-            <li>Facebook Pages, including the Messenger Platform and Page comments.</li>
+            <li>Facebook (Messenger direct messages and comments, through Facebook Login for Business).</li>
           </ul>
           <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
             When a business connects one of these services, Zivofly processes information made available through the relevant API and the permissions granted by the business.
@@ -136,18 +136,18 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
 
           <div className="space-y-3 pt-1">
             <h3 className="text-sm sm:text-base font-semibold text-foreground">
-              1.3 Facebook Pages: Messenger and Comments
+              1.3 Facebook Direct Messages and Comments
             </h3>
             <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-              When a business connects a Facebook Page, Zivofly may process the following through the Messenger Platform and Pages API, depending on the permissions the business grants (such as pages_show_list, pages_messaging, pages_read_engagement and pages_manage_engagement):
+              Facebook works the same way as Instagram. When a business connects its Facebook account, Zivofly only uses that connection to automate the business&apos;s direct messages and comments. Depending on the permissions the business grants (such as pages_show_list, pages_messaging, pages_read_engagement and pages_manage_engagement), Zivofly may process:
             </p>
             <ul className="list-disc pl-5 space-y-1.5 text-xs sm:text-sm text-muted-foreground leading-relaxed">
-              <li>The list of Pages the business chooses to connect, with the Page name and ID.</li>
-              <li>Messenger messages sent to and from the Page, with the sender&apos;s Page-scoped ID, name, timestamps and supported attachments.</li>
-              <li>Comments on the Page&apos;s own posts, with the comment text, commenter ID and name, comment ID, post ID and timestamp.</li>
+              <li>Messenger direct messages sent to and from the business, with the sender&apos;s ID, name, timestamps and supported attachments.</li>
+              <li>Comments on the business&apos;s own posts, with the comment text, commenter ID and name, comment ID, post ID and timestamp.</li>
+              <li>Replies the business or its AI agent sends to those messages and comments.</li>
             </ul>
             <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-              This information is used in the same way as for Instagram: to show conversations and comments in the Zivofly Inbox, support manual replies, and send automatic replies to messages and comments based on the business&apos;s settings.
+              This information is used exactly as described for Instagram in section 1.2: to show conversations and comments in the Zivofly Inbox, let the business reply manually, and let the business&apos;s AI agent send automatic replies based on the business&apos;s settings. Zivofly does not use the Facebook connection for anything else, such as posting content, managing the account or reading other people&apos;s profiles.
             </p>
           </div>
 
@@ -156,7 +156,7 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
               1.4 The Connected Business&apos;s Own Account Information
             </h3>
             <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-              Zivofly reads the connected business account&apos;s own profile information, such as its name, username, profile picture, biography and its own posts and captions. This is used only to show which account is connected and to give the business&apos;s AI agent context about that business, so it can answer customer questions accurately.
+              For both Instagram and Facebook, Zivofly reads the connected business account&apos;s own profile information, such as its name, username, profile picture, biography and its own posts and captions. This is used only to show which account is connected and to give the business&apos;s AI agent context about that business, so it can answer customer questions accurately.
             </p>
             <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
               Zivofly does not read the profiles, followers or posts of the people who message or comment on the business account. For those people, we only process the information included in the messages and comments they send to the business, as described above.
