@@ -115,6 +115,9 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
             <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
               Where permitted by applicable Meta terms, WhatsApp Business Platform Data may be used for fine-tuning a model exclusively for the business that generated or supplied the data. Such fine-tuning must not result in the data being used to create, develop, train or improve another AI model.
             </p>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              Disconnecting a WhatsApp number stops new messages and removes its saved access credentials, but it does not delete the number&apos;s conversations and messages. To delete them, disconnect the number first and then click <strong className="text-foreground">Delete data</strong> on the same channel page. The steps are in section 1.8.
+            </p>
           </div>
 
           <div className="space-y-3 pt-1">
@@ -201,13 +204,13 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
 
           <div id="meta-data-deletion" className="space-y-3 pt-1 scroll-mt-24">
             <h3 className="text-sm sm:text-base font-semibold text-foreground">
-              1.8 How to Delete Your Instagram or Facebook Data
+              1.8 How to Delete Your WhatsApp, Instagram or Facebook Data
             </h3>
             <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-              You can delete the data Zivofly holds from your Instagram account or Facebook Page at any time:
+              You can delete the data Zivofly holds from your WhatsApp number, Instagram account or Facebook account at any time. Disconnecting alone does not delete it:
             </p>
             <ol className="list-decimal pl-5 space-y-1.5 text-xs sm:text-sm text-muted-foreground leading-relaxed">
-              <li>Sign in to Zivofly and open Channels, then select the Instagram or Facebook channel.</li>
+              <li>Sign in to Zivofly and open Channels, then select the WhatsApp, Instagram or Facebook channel.</li>
               <li>Click <strong className="text-foreground">Disconnect</strong> and confirm.</li>
               <li>Click <strong className="text-foreground">Delete data</strong> and confirm. This permanently deletes that channel&apos;s conversations, messages, comments, AI learning records, settings and saved access tokens straight away.</li>
             </ol>
