@@ -2127,6 +2127,59 @@ export async function disconnectWhatsAppConnection(
   };
 }
 
+export type ChannelManageAction = 'disconnect' | 'delete';
+
+/**
+ * Calls the `channel-manage` Supabase Edge Function as the signed-in workspace owner.
+ * - 'disconnect': disconnects an Instagram channel (removes its saved access credentials).
+ * - 'delete': permanently deletes a disconnected channel and all its data
+ *   (conversations, messages, comments, AI learning records and credentials).
+ */
+export async function manageChannelConnection(params: {
+  action: ChannelManageAction;
+  connectionId: string;
+  workspaceId?: string | null;
+}): Promise<{ message?: string }> {
+  if (!supabase) {
+    throw new Error('Supabase client is not configured.');
+  }
+
+  const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
+  const session = sessionData?.session;
+  if (sessionErr || !session?.access_token || !session?.user?.id) {
+    throw new Error('Your session has expired. Please sign in again.');
+  }
+
+  const connectionId = params.connectionId?.trim() || '';
+  if (!isValidUuid(connectionId)) {
+    throw new Error('A valid channel connection ID is required.');
+  }
+
+  let resolvedWorkspaceId = params.workspaceId?.trim() || '';
+  if (!isValidUuid(resolvedWorkspaceId)) {
+    const ownerWorkspace = await getOwnerWorkspace(session.user.id);
+    resolvedWorkspaceId = ownerWorkspace?.id || '';
+  }
+  if (!isValidUuid(resolvedWorkspaceId)) {
+    throw new Error('A valid active workspace ID is required.');
+  }
+
+  const { data, error, response } = await supabase.functions.invoke('channel-manage', {
+    body: {
+      action: params.action,
+      connection_id: connectionId,
+      workspace_id: resolvedWorkspaceId,
+    },
+  });
+
+  if (error || !data || data.success !== true) {
+    const message = await extractEdgeFunctionErrorMessage(error, response, data);
+    throw new Error(message);
+  }
+
+  return { message: typeof data.message === 'string' ? data.message : undefined };
+}
+
 export function isValidUuid(val?: string | null): boolean {
   if (!val || typeof val !== 'string') return false;
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { ArrowLeft, Shield } from 'lucide-react';
 import { PublicFooter } from '../components/PublicFooter';
 
@@ -11,6 +11,14 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
   onNavigate,
   isAuthenticated = false,
 }) => {
+  // Lets links such as /privacy#meta-data-deletion open at the right section
+  useEffect(() => {
+    const hash = window.location.hash.replace('#', '');
+    if (!hash) return;
+    const el = document.getElementById(hash);
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, []);
+
   return (
     <div className="hero-glow min-h-[calc(100vh-4rem)] flex flex-col">
       <div className="mx-auto w-full max-w-4xl px-6 py-12 sm:py-16 flex-1 space-y-8">
@@ -33,7 +41,7 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
               Zivofly Privacy Policy
             </h1>
             <p className="text-xs sm:text-sm text-muted-foreground">
-              Effective Date: November 28, 2026 · Applies to Zivofly (
+              Effective Date: December 10, 2026 · Applies to Zivofly (
               <span className="font-medium text-foreground">zivofly.app</span>)
             </p>
           </div>
@@ -78,17 +86,17 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
           </p>
           <ul className="list-disc pl-5 space-y-1.5 text-xs sm:text-sm text-muted-foreground leading-relaxed">
             <li>WhatsApp Business Platform.</li>
-            <li>Instagram Messaging API.</li>
-            <li>Facebook Messenger Platform.</li>
+            <li>Instagram API (Instagram professional accounts connected through Facebook Login for Business / Instagram Login).</li>
+            <li>Facebook Pages, including the Messenger Platform and Page comments.</li>
           </ul>
           <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
             When a business connects one of these services, Zivofly processes information made available through the relevant API and the permissions granted by the business.
           </p>
           <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-            This may include customer messages, business messages, conversation history, customer identifiers, timestamps, delivery information, supported attachments, account identifiers and integration metadata.
+            This may include customer messages, business messages, comments on the business&apos;s own posts, conversation history, customer identifiers and usernames, timestamps, delivery information, supported attachments, account identifiers and integration metadata.
           </p>
           <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-            We use this information to receive and deliver messages, maintain conversation history, provide customer support automation and operate the AI agents configured by the business.
+            We use this information to receive and deliver messages, reply to comments, maintain conversation history, provide customer support automation and operate the AI agents configured by the business. Our use of Meta Platform Data complies with the Meta Platform Terms and Developer Policies, and we use it only to provide the features the connected business has turned on.
           </p>
 
           <div className="space-y-3 pt-1">
@@ -111,31 +119,62 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
 
           <div className="space-y-3 pt-1">
             <h3 className="text-sm sm:text-base font-semibold text-foreground">
-              1.2 Instagram Messaging
+              1.2 Instagram Direct Messages and Comments
             </h3>
             <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-              When a business connects an eligible Instagram professional account, Zivofly may process messages and related information made available through the Instagram Messaging API.
+              When a business connects an Instagram professional account, Zivofly may process the following through the Instagram API, depending on the permissions the business grants (such as instagram_business_basic, instagram_business_manage_messages and instagram_business_manage_comments):
             </p>
+            <ul className="list-disc pl-5 space-y-1.5 text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              <li>Direct messages sent to and from the business account, with the sender&apos;s Instagram-scoped ID, username, timestamps and supported attachments.</li>
+              <li>Comments on the business account&apos;s own posts and reels, with the comment text, commenter ID and username, comment ID, post ID and timestamp.</li>
+              <li>Replies the business or its AI agent sends to those messages and comments.</li>
+            </ul>
             <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-              This information is used to manage customer enquiries, maintain relevant conversation context, deliver automated responses and operate the business&apos;s configured AI agents.
+              This information is used to show conversations and comments in the Zivofly Inbox, let the business reply manually, and let the business&apos;s AI agent send automatic replies. Comment automation only runs on rules the business sets (for example, keywords) and can send a public reply under the comment and/or a private reply by direct message to the person who commented.
             </p>
           </div>
 
           <div className="space-y-3 pt-1">
             <h3 className="text-sm sm:text-base font-semibold text-foreground">
-              1.3 Facebook Messenger
+              1.3 Facebook Pages: Messenger and Comments
             </h3>
             <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-              When a business connects a Facebook Page, Zivofly may process messages and related information made available through the Messenger Platform.
+              When a business connects a Facebook Page, Zivofly may process the following through the Messenger Platform and Pages API, depending on the permissions the business grants (such as pages_show_list, pages_messaging, pages_read_engagement and pages_manage_engagement):
             </p>
+            <ul className="list-disc pl-5 space-y-1.5 text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              <li>The list of Pages the business chooses to connect, with the Page name and ID.</li>
+              <li>Messenger messages sent to and from the Page, with the sender&apos;s Page-scoped ID, name, timestamps and supported attachments.</li>
+              <li>Comments on the Page&apos;s own posts, with the comment text, commenter ID and name, comment ID, post ID and timestamp.</li>
+            </ul>
             <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-              This information is used to manage customer conversations, maintain relevant history and support the business&apos;s configured communication workflows.
+              This information is used in the same way as for Instagram: to show conversations and comments in the Zivofly Inbox, support manual replies, and send automatic replies to messages and comments based on the business&apos;s settings.
             </p>
           </div>
 
           <div className="space-y-3 pt-1">
             <h3 className="text-sm sm:text-base font-semibold text-foreground">
-              1.4 Authorization and Disconnection
+              1.4 The Connected Business&apos;s Own Account Information
+            </h3>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              Zivofly reads the connected business account&apos;s own profile information, such as its name, username, profile picture, biography and its own posts and captions. This is used only to show which account is connected and to give the business&apos;s AI agent context about that business, so it can answer customer questions accurately.
+            </p>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              Zivofly does not read the profiles, followers or posts of the people who message or comment on the business account. For those people, we only process the information included in the messages and comments they send to the business, as described above.
+            </p>
+          </div>
+
+          <div className="space-y-3 pt-1">
+            <h3 className="text-sm sm:text-base font-semibold text-foreground">
+              1.5 AI Processing of Meta Platform Data
+            </h3>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              To write automatic replies, the text of the relevant message or comment, recent conversation context and the business&apos;s own information are sent to our AI model provider, OpenAI, through its API. OpenAI processes this information only to generate the reply and does not use data sent through its API to train its models. Meta Platform Data is not used to train shared or general-purpose AI models, and one business&apos;s data is never used for another business&apos;s AI agent.
+            </p>
+          </div>
+
+          <div className="space-y-3 pt-1">
+            <h3 className="text-sm sm:text-base font-semibold text-foreground">
+              1.6 Authorization and Disconnection
             </h3>
             <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
               Businesses authorize Meta integrations through the relevant Meta authorization process.
@@ -144,7 +183,40 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
               The information accessible to Zivofly depends on the service connected, permissions granted and functionality made available by Meta.
             </p>
             <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-              A business may disconnect a Meta integration through Zivofly&apos;s available settings or revoke the relevant authorization through Meta. Disconnection stops future access through that connection, but does not automatically delete information already stored in Zivofly.
+              A business may disconnect a Meta integration in Zivofly (Channels &rarr; select the channel &rarr; Disconnect) or remove Zivofly from its Meta account settings. Disconnecting stops all new access and deletes the saved access tokens straight away. Existing conversations stay in the Inbox so the business can reconnect later, until the business deletes them as described in section 1.8.
+            </p>
+          </div>
+
+          <div className="space-y-3 pt-1">
+            <h3 className="text-sm sm:text-base font-semibold text-foreground">
+              1.7 Storage, Security and Retention
+            </h3>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              Meta Platform Data is stored in our database hosted by Supabase. Access tokens are encrypted before they are stored, data is encrypted in transit (HTTPS/TLS) and at rest, and access is limited to the workspace that connected the channel.
+            </p>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              We keep Meta Platform Data only while it is needed to provide the service to the connected business. It is deleted when the business deletes the channel data or its Zivofly account, when we receive a valid deletion request, or when it is no longer needed for the service.
+            </p>
+          </div>
+
+          <div id="meta-data-deletion" className="space-y-3 pt-1 scroll-mt-24">
+            <h3 className="text-sm sm:text-base font-semibold text-foreground">
+              1.8 How to Delete Your Instagram or Facebook Data
+            </h3>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              You can delete the data Zivofly holds from your Instagram account or Facebook Page at any time:
+            </p>
+            <ol className="list-decimal pl-5 space-y-1.5 text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              <li>Sign in to Zivofly and open Channels, then select the Instagram or Facebook channel.</li>
+              <li>Click <strong className="text-foreground">Disconnect</strong> and confirm.</li>
+              <li>Click <strong className="text-foreground">Delete data</strong> and confirm. This permanently deletes that channel&apos;s conversations, messages, comments, AI learning records, settings and saved access tokens straight away.</li>
+            </ol>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              You can also remove Zivofly from your Instagram settings (Settings &rarr; Apps and websites) or Facebook settings (Settings &amp; privacy &rarr; Settings &rarr; Business integrations), delete your whole Zivofly account under Account Profile &rarr; Delete Account, or email 
+              <a href="mailto:privacy@zivofly.app" className="text-primary underline font-medium">
+                privacy@zivofly.app
+              </a> 
+              from the email linked to your account and ask us to delete your data. We complete email requests within 30 days and confirm by email. If you are a customer who messaged or commented on a business that uses Zivofly, you can also email us and we will work with that business to delete your information.
             </p>
           </div>
         </section>
@@ -296,7 +368,7 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
             Zivofly does not sell, rent or trade personal information or customer conversations to data brokers, advertisers or unrelated third parties.
           </p>
           <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-            We may share or make information available to service providers that help us operate Zivofly, including infrastructure providers, hosting providers, AI model providers, payment processors, messaging platforms and telephony providers.
+            We may share or make information available to service providers that help us operate Zivofly, including infrastructure and database hosting providers (Supabase), AI model providers (OpenAI), payment processors, messaging platforms and telephony providers. AI model providers receive only the information needed to generate a reply or process a request and may not use it to train their models.
           </p>
           <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
             These providers process information as necessary to deliver their services to Zivofly and are subject to applicable contractual, confidentiality and data-protection restrictions.
@@ -453,7 +525,7 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
             Zivofly uses technical and organizational measures designed to protect information against unauthorized access, disclosure, alteration and destruction.
           </p>
           <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-            These measures include access controls, server-side credential handling, secure data transmission and platform security monitoring.
+            These measures include access controls, server-side credential handling, encryption of stored access tokens, encryption of data in transit and at rest, and platform security monitoring.
           </p>
           <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
             No method of electronic storage or transmission is completely secure. Zivofly cannot guarantee absolute security.

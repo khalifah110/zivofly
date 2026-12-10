@@ -119,10 +119,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   </div>
 
                   <div className="flex items-center gap-2">
-                    {isWhatsApp && !isConnected && (
+                    {(isWhatsApp || conn.channel === 'instagram') && !isConnected && (
                       <button
                         type="button"
-                        onClick={() => onNavigate('/connect/whatsapp')}
+                        onClick={() => onNavigate(`/connect/${conn.channel}`)}
                         className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-95 transition-opacity cursor-pointer"
                       >
                         <span>Reconnect</span>

@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { CHANNELS } from '../lib/channels';
 import { Agent, ChannelConnection, CommentReplyRule } from '../types';
 import { apiFetch } from '../lib/api';
-import { disconnectWhatsAppConnection } from '../lib/supabaseService';
+import { disconnectWhatsAppConnection, manageChannelConnection } from '../lib/supabaseService';
 
 interface ChannelSettingsPageProps {
   connectionId: string;
@@ -49,6 +49,9 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
   const [isDisconnectDialogOpen, setIsDisconnectDialogOpen] = useState(false);
   const [isDisconnecting, setIsDisconnecting] = useState(false);
   const [disconnectError, setDisconnectError] = useState<string | null>(null);
+  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   useEffect(() => {
     if (connection) {
@@ -161,6 +164,10 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
   };
 
   const isWhatsApp = connection.channel === 'whatsapp';
+  const isInstagram = connection.channel === 'instagram';
+  // Channels that support Disconnect / Reconnect / Delete data
+  const canManageConnection = isWhatsApp || isInstagram;
+  const channelName = channelMeta.name;
   const isConnected = connection.status === 'connected';
 
   const handleOpenDisconnectDialog = () => {
@@ -175,16 +182,22 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
   };
 
   const handleConfirmDisconnect = async () => {
-    if (!connection || !isWhatsApp) return;
+    if (!connection || !canManageConnection) return;
 
     setIsDisconnecting(true);
     setDisconnectError(null);
 
     try {
-      const result = await disconnectWhatsAppConnection({
-        connectionId: connection.id,
-        workspaceId: workspaceId || connection.workspace_id || null,
-      });
+      const result: { connection?: Partial<ChannelConnection>; message?: string } = isWhatsApp
+        ? await disconnectWhatsAppConnection({
+            connectionId: connection.id,
+            workspaceId: workspaceId || connection.workspace_id || null,
+          })
+        : await manageChannelConnection({
+            action: 'disconnect',
+            connectionId: connection.id,
+            workspaceId: workspaceId || connection.workspace_id || null,
+          });
 
       const updatedConnection: ChannelConnection = {
         ...connection,
@@ -201,16 +214,59 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
       setIsDisconnectDialogOpen(false);
       setDisconnectError(null);
       toast.success(
-        result.message || 'WhatsApp has been disconnected from your workspace.'
+        result.message || `${channelName} has been disconnected from your workspace.`
       );
     } catch (err: any) {
       const message =
         err?.message ||
-        'Could not disconnect WhatsApp right now. Please try again.';
+        `Could not disconnect ${channelName} right now. Please try again.`;
       setDisconnectError(message);
       toast.error(message);
     } finally {
       setIsDisconnecting(false);
+    }
+  };
+
+  const handleOpenDeleteDialog = () => {
+    setDeleteError(null);
+    setIsDeleteDialogOpen(true);
+  };
+
+  const handleCloseDeleteDialog = () => {
+    if (isDeleting) return;
+    setIsDeleteDialogOpen(false);
+    setDeleteError(null);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!connection || !canManageConnection || isConnected) return;
+
+    setIsDeleting(true);
+    setDeleteError(null);
+
+    try {
+      const result = await manageChannelConnection({
+        action: 'delete',
+        connectionId: connection.id,
+        workspaceId: workspaceId || connection.workspace_id || null,
+      });
+
+      setIsDeleteDialogOpen(false);
+      toast.success(
+        result.message || `${channelName} and all its data have been permanently deleted.`
+      );
+      if (onRefreshConnections) {
+        await onRefreshConnections();
+      }
+      onNavigate('/dashboard');
+    } catch (err: any) {
+      const message =
+        err?.message ||
+        `Could not delete ${channelName} data right now. Please try again.`;
+      setDeleteError(message);
+      toast.error(message);
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -232,7 +288,7 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
             <h1 className="text-4xl font-normal tracking-tight text-foreground">
               {channelMeta.name}
             </h1>
-            {isWhatsApp &&
+            {canManageConnection &&
               (isConnected ? (
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-400">
                   <span className="size-1.5 rounded-full bg-emerald-500" />
@@ -524,8 +580,8 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
         )}
       </div>
 
-      {/* WhatsApp Connection Management (Disconnect / Reconnect) */}
-      {isWhatsApp && (
+      {/* Connection Management (Disconnect / Reconnect / Delete data) */}
+      {canManageConnection && (
         <div
           className={`surface-card p-6 space-y-4 ${
             isConnected ? 'border-destructive/25' : ''
@@ -534,7 +590,7 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="space-y-1">
               <h2 className="text-xl font-medium tracking-tight text-foreground">
-                WhatsApp connection
+                {channelName} connection
               </h2>
               {isConnected ? (
                 <p className="text-sm text-muted-foreground leading-relaxed">
@@ -546,7 +602,7 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
                 </p>
               ) : (
                 <p className="text-sm text-muted-foreground leading-relaxed">
-                  This WhatsApp number is currently disconnected and no longer receiving messages through Zivofly. Existing conversations remain in your inbox, and you can reconnect anytime.
+                  This {isWhatsApp ? 'WhatsApp number' : `${channelName} account`} is currently disconnected and no longer receiving messages through Zivofly. Existing conversations remain in your inbox. You can reconnect anytime, or permanently delete all of its data.
                 </p>
               )}
             </div>
@@ -554,36 +610,48 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
             {isConnected ? (
               <button
                 type="button"
-                id="disconnect-whatsapp-btn"
+                id={`disconnect-${connection.channel}-btn`}
                 onClick={handleOpenDisconnectDialog}
                 disabled={isDisconnecting}
                 className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm font-medium text-destructive hover:bg-destructive hover:text-destructive-foreground transition-colors cursor-pointer disabled:opacity-50"
               >
                 <Unplug className="size-4" />
-                <span>Disconnect WhatsApp</span>
+                <span>Disconnect {channelName}</span>
               </button>
             ) : (
-              <button
-                type="button"
-                id="reconnect-whatsapp-btn"
-                onClick={() => onNavigate('/connect/whatsapp')}
-                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-95 transition-opacity cursor-pointer"
-              >
-                <RefreshCw className="size-4" />
-                <span>Reconnect WhatsApp</span>
-              </button>
+              <div className="flex shrink-0 flex-col sm:flex-row gap-2">
+                <button
+                  type="button"
+                  id={`reconnect-${connection.channel}-btn`}
+                  onClick={() => onNavigate(`/connect/${connection.channel}`)}
+                  className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-95 transition-opacity cursor-pointer"
+                >
+                  <RefreshCw className="size-4" />
+                  <span>Reconnect {channelName}</span>
+                </button>
+                <button
+                  type="button"
+                  id={`delete-${connection.channel}-btn`}
+                  onClick={handleOpenDeleteDialog}
+                  disabled={isDeleting}
+                  className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm font-medium text-destructive hover:bg-destructive hover:text-destructive-foreground transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <Trash2 className="size-4" />
+                  <span>Delete data</span>
+                </button>
+              </div>
             )}
           </div>
         </div>
       )}
 
-      {/* WhatsApp Disconnect Confirmation Dialog */}
-      {isWhatsApp && isDisconnectDialogOpen && (
+      {/* Disconnect Confirmation Dialog */}
+      {canManageConnection && isDisconnectDialogOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
           role="dialog"
           aria-modal="true"
-          aria-labelledby="disconnect-whatsapp-dialog-title"
+          aria-labelledby="disconnect-channel-dialog-title"
           onClick={handleCloseDisconnectDialog}
         >
           <div
@@ -597,10 +665,10 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
                 </div>
                 <div>
                   <h3
-                    id="disconnect-whatsapp-dialog-title"
+                    id="disconnect-channel-dialog-title"
                     className="text-lg font-semibold text-foreground"
                   >
-                    Disconnect WhatsApp?
+                    Disconnect {channelName}?
                   </h3>
                   <p className="mt-0.5 text-xs text-muted-foreground">
                     {connection.display_name}
@@ -627,13 +695,15 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
               </p>
               <ul className="list-disc pl-5 space-y-1.5 leading-relaxed">
                 <li>
-                  The WhatsApp number will stop receiving messages through Zivofly.
+                  The {isWhatsApp ? 'WhatsApp number' : `${channelName} account`} will stop receiving messages through Zivofly.
                 </li>
                 <li>Its saved access credentials will be removed.</li>
                 <li>
                   Existing conversations and messages will remain available in the inbox.
                 </li>
-                <li>The number can be connected again later.</li>
+                <li>
+                  It can be connected again later, or you can permanently delete its data after disconnecting.
+                </li>
               </ul>
             </div>
 
@@ -655,7 +725,7 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
               </button>
               <button
                 type="button"
-                id="confirm-disconnect-whatsapp-btn"
+                id={`confirm-disconnect-${connection.channel}-btn`}
                 onClick={() => void handleConfirmDisconnect()}
                 disabled={isDisconnecting}
                 className="inline-flex items-center justify-center gap-2 rounded-lg bg-destructive px-4 py-2 text-sm font-medium text-destructive-foreground hover:opacity-95 transition-opacity cursor-pointer disabled:opacity-60"
@@ -668,7 +738,105 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
                 ) : (
                   <>
                     <Unplug className="size-4" />
-                    <span>Disconnect WhatsApp</span>
+                    <span>Disconnect {channelName}</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Data Confirmation Dialog */}
+      {canManageConnection && !isConnected && isDeleteDialogOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-channel-dialog-title"
+          onClick={handleCloseDeleteDialog}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-border bg-background p-6 shadow-2xl space-y-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="size-10 rounded-xl bg-destructive/10 border border-destructive/20 text-destructive flex items-center justify-center shrink-0">
+                  <AlertTriangle className="size-5" />
+                </div>
+                <div>
+                  <h3
+                    id="delete-channel-dialog-title"
+                    className="text-lg font-semibold text-foreground"
+                  >
+                    Delete all {channelName} data?
+                  </h3>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    {connection.display_name}
+                    {connection.handle && connection.handle !== connection.display_name
+                      ? ` · ${connection.handle}`
+                      : ''}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleCloseDeleteDialog}
+                disabled={isDeleting}
+                aria-label="Close confirmation dialog"
+                className="rounded-lg p-1 text-muted-foreground hover:text-foreground hover:bg-accent transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 space-y-2.5 text-xs sm:text-sm text-muted-foreground">
+              <p className="font-medium text-destructive">
+                This cannot be undone. Zivofly will permanently delete:
+              </p>
+              <ul className="list-disc pl-5 space-y-1.5 leading-relaxed">
+                <li>All conversations and messages from this channel{isInstagram ? ', including comments and comment replies' : ''}.</li>
+                <li>AI learning records created from these conversations.</li>
+                <li>Saved access credentials and this channel&apos;s settings.</li>
+              </ul>
+              <p className="leading-relaxed">
+                You can still connect this account again later as a new channel.
+              </p>
+            </div>
+
+            {deleteError && (
+              <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-3.5 text-xs text-destructive flex items-start gap-2">
+                <AlertCircle className="size-4 shrink-0 mt-0.5" />
+                <p className="leading-relaxed">{deleteError}</p>
+              </div>
+            )}
+
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 pt-2 border-t border-border">
+              <button
+                type="button"
+                onClick={handleCloseDeleteDialog}
+                disabled={isDeleting}
+                className="rounded-lg border border-border px-4 py-2 text-sm font-medium text-foreground hover:bg-accent transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                id={`confirm-delete-${connection.channel}-btn`}
+                onClick={() => void handleConfirmDelete()}
+                disabled={isDeleting}
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-destructive px-4 py-2 text-sm font-medium text-destructive-foreground hover:opacity-95 transition-opacity cursor-pointer disabled:opacity-60"
+              >
+                {isDeleting ? (
+                  <>
+                    <Loader2 className="size-4 animate-spin" />
+                    <span>Deleting…</span>
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="size-4" />
+                    <span>Delete permanently</span>
                   </>
                 )}
               </button>
