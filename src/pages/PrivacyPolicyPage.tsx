@@ -113,7 +113,7 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
               WhatsApp Business Platform Data is not used to train general-purpose AI models or to improve AI models for unrelated businesses.
             </p>
             <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-              Where permitted by applicable Meta terms, WhatsApp Business Platform Data may be used for fine-tuning a model exclusively for the business that generated or supplied the data. Such fine-tuning must not result in the data being used to create, develop, train or improve another AI model.
+              We do not use WhatsApp Business Platform Data to train or fine-tune any AI model. Zivofly is not a general-purpose AI assistant: the AI agent on a connected WhatsApp number only answers customers about that business, its products, services and support, using the information the business provides.
             </p>
             <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
               Disconnecting a WhatsApp number stops new messages and removes its saved access credentials, but it does not delete the number&apos;s conversations and messages. To delete them, disconnect the number first and then click <strong className="text-foreground">Delete data</strong> on the same channel page. The steps are in section 1.8.
@@ -294,7 +294,7 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
               WhatsApp Business Platform Data is subject to additional restrictions.
             </p>
             <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-              It may be used for the messaging functionality and business-specific context retrieval permitted by the applicable WhatsApp terms. Any model fine-tuning using WhatsApp Business Platform Data must be limited to the exclusive use of the relevant business and must comply with Meta&apos;s applicable restrictions.
+              It may be used for the messaging functionality and business-specific context retrieval permitted by the applicable WhatsApp terms. WhatsApp Business Platform Data is not used to train or fine-tune any AI model.
             </p>
             <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
               We do not use WhatsApp Business Platform Data to train shared AI models or improve models for other businesses.
