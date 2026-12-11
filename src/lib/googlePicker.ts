@@ -488,12 +488,7 @@ export async function verifyGooglePickerAccessToken(params: {
       if (!hasDriveScope) {
         missingScopes.push('drive.file');
       }
-      if (service === 'google_docs' && !hasDocumentsScope) {
-        missingScopes.push('documents.readonly');
-      }
-      if (service === 'google_sheets_service' && !hasSpreadsheetsScope) {
-        missingScopes.push('spreadsheets');
-      }
+      // Docs and Sheets need only drive.file (Google Workspace MCP servers accept it).
     }
 
     const azp = typeof data?.azp === 'string' ? data.azp.trim() : null;

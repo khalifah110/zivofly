@@ -4133,22 +4133,12 @@ export const REQUIRED_GOOGLE_RESOURCE_SCOPES: Record<
       uri: 'https://www.googleapis.com/auth/drive.file',
       label: 'Google Drive file selection (drive.file)',
     },
-    {
-      shortName: 'documents.readonly',
-      uri: 'https://www.googleapis.com/auth/documents.readonly',
-      label: 'Google Docs read-only access (documents.readonly)',
-    },
   ],
   google_sheets_service: [
     {
       shortName: 'drive.file',
       uri: 'https://www.googleapis.com/auth/drive.file',
       label: 'Google Drive file selection (drive.file)',
-    },
-    {
-      shortName: 'spreadsheets',
-      uri: 'https://www.googleapis.com/auth/spreadsheets',
-      label: 'Google Sheets access (spreadsheets)',
     },
   ],
 };
@@ -4214,8 +4204,8 @@ function hasNormalizedScope(
 /**
  * Evaluates stored OAuth scopes on a connected Google resource integration.
  * - Drive requires `drive.file`
- * - Docs requires `drive.file` and `documents.readonly`
- * - Sheets requires `drive.file` and `spreadsheets`
+ * - Docs requires `drive.file` only (read via the Google Docs MCP server)
+ * - Sheets requires `drive.file` only (Google Sheets MCP server)
  */
 export function evaluateGoogleConnectionScopes(
   service: GoogleResourceServiceKey,
