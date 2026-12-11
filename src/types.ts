@@ -495,6 +495,14 @@ export interface ChatMessage {
   feedbackTags?: string[];
   feedbackId?: string;
   feedbackCreatedAt?: string;
+  /** Instagram comment details (customer comment on a post) */
+  comment?: {
+    commentId?: string;
+    postPermalink?: string;
+    postThumbnailUrl?: string;
+  };
+  /** How a reply to a comment was delivered */
+  replyKind?: 'public' | 'dm' | 'both';
 }
 
 export type ConversationStatus =
@@ -523,6 +531,8 @@ export interface Conversation {
   feedbackId?: string;
   messages: ChatMessage[];
   missedMessagesCountWhilePaused?: number;
+  /** Where the conversation happens: 'dm' chat, or 'comment' on a post */
+  surface?: 'dm' | 'comment' | 'tag' | 'call' | 'other';
 }
 
 /** Instagram comment automation rule: when a comment contains `keyword`, reply with `reply`. */

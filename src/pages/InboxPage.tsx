@@ -12,6 +12,11 @@ import {
   MoreVertical,
   EyeOff,
   X,
+  MessageCircle,
+  MessagesSquare,
+  ExternalLink,
+  Globe,
+  Mail,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { ChannelIcon } from '../components/ChannelIcon';
@@ -34,6 +39,9 @@ interface InboxPageProps {
 }
 
 type InboxFilterType = 'all' | 'unread' | 'human_needed' | 'human_handling';
+type InboxViewType = 'chats' | 'comments';
+
+const isCommentConversation = (conv?: Conversation | null) => conv?.surface === 'comment';
 
 const FRONTEND_CONVERSATION_STATUS_STORAGE_KEY = 'zivofly_inbox_conv_status_overrides_v1';
 
@@ -165,6 +173,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
       });
   }, [conversations, statusOverrides, hiddenConvMap]);
 
+  const [activeView, setActiveView] = useState<InboxViewType>('chats');
   const [activeFilter, setActiveFilter] = useState<InboxFilterType>('all');
   const [selectedConvId, setSelectedConvId] = useState<string>(
     displayConversations[0]?.id || ''
@@ -173,35 +182,48 @@ export const InboxPage: React.FC<InboxPageProps> = ({
   const [sendAsRole, setSendAsRole] = useState<'customer' | 'human'>('customer');
   const [sending, setSending] = useState(false);
 
+  // Chats (DMs, calls) and Comments (replies to comments on posts) are shown separately
+  const chatConversations = useMemo(
+    () => displayConversations.filter((c) => !isCommentConversation(c)),
+    [displayConversations]
+  );
+  const commentConversations = useMemo(
+    () => displayConversations.filter((c) => isCommentConversation(c)),
+    [displayConversations]
+  );
+  const viewConversations =
+    activeView === 'comments' ? commentConversations : chatConversations;
+
   // Live filter counts
   const unreadCount = useMemo(
-    () => displayConversations.filter((c) => c.unread).length,
-    [displayConversations]
+    () => viewConversations.filter((c) => c.unread).length,
+    [viewConversations]
   );
   const humanNeededCount = useMemo(
-    () => displayConversations.filter((c) => c.status === 'human_needed').length,
-    [displayConversations]
+    () => viewConversations.filter((c) => c.status === 'human_needed').length,
+    [viewConversations]
   );
   const humanHandlingCount = useMemo(
-    () => displayConversations.filter((c) => c.status === 'human_takeover').length,
-    [displayConversations]
+    () => viewConversations.filter((c) => c.status === 'human_takeover').length,
+    [viewConversations]
   );
 
   // Filtered conversations list
   const filteredConversations = useMemo(() => {
-    return displayConversations.filter((conv) => {
+    return viewConversations.filter((conv) => {
       if (activeFilter === 'unread') return conv.unread;
       if (activeFilter === 'human_needed') return conv.status === 'human_needed';
       if (activeFilter === 'human_handling') return conv.status === 'human_takeover';
       return true;
     });
-  }, [displayConversations, activeFilter]);
+  }, [viewConversations, activeFilter]);
 
   const activeConv =
     filteredConversations.find((c) => c.id === selectedConvId) ||
-    displayConversations.find((c) => c.id === selectedConvId) ||
+    viewConversations.find((c) => c.id === selectedConvId) ||
     filteredConversations[0] ||
-    displayConversations[0];
+    viewConversations[0];
+  const activeIsComment = isCommentConversation(activeConv);
 
   // Keep selectedConvId valid when switching filters or hiding conversations
   useEffect(() => {
@@ -214,7 +236,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
     if (!filteredConversations.some((c) => c.id === selectedConvId)) {
       setSelectedConvId(filteredConversations[0].id);
     }
-  }, [activeFilter, filteredConversations, selectedConvId]);
+  }, [activeView, activeFilter, filteredConversations, selectedConvId]);
 
   const saveOverride = (
     convId: string,
@@ -505,6 +527,40 @@ export const InboxPage: React.FC<InboxPageProps> = ({
         </div>
       </div>
 
+      {/* Chats / Comments Tabs */}
+      <div className="flex w-fit rounded-xl border border-border bg-secondary/30 p-1">
+        {(
+          [
+            { id: 'chats', label: 'Chats', Icon: MessagesSquare, count: chatConversations.length },
+            { id: 'comments', label: 'Comments', Icon: MessageCircle, count: commentConversations.length },
+          ] as const
+        ).map(({ id, label, Icon, count }) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => {
+              setActiveView(id);
+              setActiveFilter('all');
+            }}
+            className={`inline-flex items-center gap-2 rounded-lg px-4 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
+              activeView === id
+                ? 'bg-background text-foreground shadow-xs'
+                : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            <Icon className="size-3.5" />
+            <span>{label}</span>
+            <span
+              className={`rounded-full px-1.5 py-0.2 text-[10px] font-mono ${
+                activeView === id ? 'bg-primary/15 text-primary' : 'bg-muted text-muted-foreground'
+              }`}
+            >
+              {count}
+            </span>
+          </button>
+        ))}
+      </div>
+
       {/* Inbox Status Filters Bar */}
       <div className="flex flex-wrap items-center gap-2 border-b border-border pb-4">
         <button
@@ -524,7 +580,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                 : 'bg-muted text-muted-foreground'
             }`}
           >
-            {displayConversations.length}
+            {viewConversations.length}
           </span>
         </button>
 
@@ -608,8 +664,10 @@ export const InboxPage: React.FC<InboxPageProps> = ({
         <div className="space-y-2.5">
           {filteredConversations.length === 0 ? (
             <div className="surface-card p-6 text-center text-sm text-muted-foreground">
-              {displayConversations.length === 0
-                ? 'No conversations yet. Customer conversations from your connected channels will appear here.'
+              {viewConversations.length === 0
+                ? activeView === 'comments'
+                  ? 'No comments yet. When someone comments on your Instagram posts and your agent replies, it will appear here.'
+                  : 'No conversations yet. Customer conversations from your connected channels will appear here.'
                 : 'No conversations matching this filter.'}
             </div>
           ) : (
@@ -722,6 +780,14 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                     </span>
                   </div>
 
+                  {/* Comment label (comments on posts, not chats) */}
+                  {isCommentConversation(conv) && (
+                    <div className="mt-2 inline-flex items-center gap-1 rounded-full border border-border bg-secondary/40 px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                      <MessageCircle className="size-3" />
+                      <span>Comment on your post</span>
+                    </div>
+                  )}
+
                   {/* Message Preview */}
                   <p className="mt-2 text-xs text-muted-foreground line-clamp-1">
                     {conv.lastMessageText || 'No message yet'}
@@ -760,6 +826,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                   </div>
                   <div className="text-xs text-muted-foreground mt-0.5">
                     {activeConv.customerHandle} • {activeConv.platform}
+                    {activeIsComment && ' • Comments on your posts'}
                   </div>
                 </div>
               </div>
@@ -892,6 +959,76 @@ export const InboxPage: React.FC<InboxPageProps> = ({
               {activeConv.messages.map((m) => {
                 const isCustomer = m.sender === 'customer';
                 const isAgent = m.sender === 'agent';
+                const replyTag =
+                  activeIsComment && !isCustomer ? (
+                    <div className="mt-1.5 flex flex-wrap gap-1">
+                      {(m.replyKind === 'public' || m.replyKind === 'both') && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-semibold">
+                          <Globe className="size-3" />
+                          <span>Public reply</span>
+                        </span>
+                      )}
+                      {(m.replyKind === 'dm' || m.replyKind === 'both') && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-semibold">
+                          <Mail className="size-3" />
+                          <span>Sent as DM</span>
+                        </span>
+                      )}
+                    </div>
+                  ) : null;
+
+                if (isCustomer && activeIsComment) {
+                  const c = m.comment;
+                  return (
+                    <div key={m.id} className="flex gap-2.5 justify-start">
+                      <div className="size-7 rounded-full bg-accent flex items-center justify-center shrink-0 mt-0.5">
+                        <MessageCircle className="size-3.5 text-muted-foreground" />
+                      </div>
+                      <div className="max-w-[78%] rounded-2xl rounded-tl-none border border-border bg-secondary/60 p-3 text-sm leading-relaxed text-foreground">
+                        <div className="flex items-center gap-1.5 mb-2 text-[10px] font-semibold text-muted-foreground">
+                          <MessageCircle className="size-3" />
+                          <span>Comment on your post</span>
+                          <span>•</span>
+                          <span className="font-normal">
+                            {new Date(m.timestamp).toLocaleTimeString([], {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </span>
+                        </div>
+                        <div className="flex items-start gap-3">
+                          {c?.postThumbnailUrl && (
+                            <img
+                              src={c.postThumbnailUrl}
+                              alt="Post"
+                              className="size-12 rounded-lg object-cover border border-border shrink-0"
+                              onError={(e) => {
+                                (e.currentTarget as HTMLImageElement).style.display = 'none';
+                              }}
+                            />
+                          )}
+                          <div className="min-w-0">
+                            <div className="text-[11px] text-muted-foreground">
+                              {activeConv.customerName} commented:
+                            </div>
+                            <p className="whitespace-pre-line">{m.text}</p>
+                          </div>
+                        </div>
+                        {c?.postPermalink && (
+                          <a
+                            href={c.postPermalink}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
+                          >
+                            <ExternalLink className="size-3" />
+                            <span>View on Instagram</span>
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  );
+                }
 
                 return (
                   <div
@@ -930,6 +1067,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                             </span>
                           </div>
                           <p className="whitespace-pre-line">{m.text}</p>
+                          {replyTag}
                         </div>
                       </AgentResponseRating>
                     ) : (
@@ -955,6 +1093,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                           </span>
                         </div>
                         <p className="whitespace-pre-line">{m.text}</p>
+                        {replyTag}
                       </div>
                     )}
 
@@ -1040,6 +1179,8 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                         ? activeConv.status === 'agent_active'
                           ? 'Type customer message (agent will reply)...'
                           : 'Type customer message (AI replies paused for this conversation)...'
+                        : activeIsComment
+                        ? 'Type a public reply to their latest comment...'
                         : 'Type human staff reply (agent remains silent)...'
                     }
                     className="flex-1 rounded-lg border border-border bg-background px-3.5 py-2 text-sm text-foreground focus:border-primary focus:outline-none"

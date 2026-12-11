@@ -3733,6 +3733,24 @@ export async function getSupabaseConversations(userId: string): Promise<Conversa
           feedbackCreatedAt: msgFeedback
             ? msgFeedback.created_at
             : msgMeta.feedbackCreatedAt,
+          comment:
+            msgMeta.surface === 'comment' && m.direction === 'inbound'
+              ? {
+                  commentId: msgMeta.ig_comment_id || undefined,
+                  postPermalink: msgMeta.post_permalink || undefined,
+                  postThumbnailUrl: msgMeta.post_thumbnail_url || undefined,
+                }
+              : undefined,
+          replyKind:
+            msgMeta.surface === 'comment' && m.direction === 'outbound'
+              ? msgMeta.replied_publicly && msgMeta.sent_as_dm
+                ? 'both'
+                : msgMeta.replied_publicly
+                ? 'public'
+                : msgMeta.sent_as_dm
+                ? 'dm'
+                : undefined
+              : undefined,
         };
       });
 
@@ -3765,6 +3783,7 @@ export async function getSupabaseConversations(userId: string): Promise<Conversa
       userId,
       // Use the real channel of the conversation's connection (WhatsApp, Instagram, ...).
       platform: meta.platform || row.channel_connections?.channel || 'whatsapp',
+      surface: row.surface || 'dm',
       customerName: row.customer_name || 'Customer',
       customerHandle: row.customer_handle || '',
       customerAvatar: meta.customerAvatar,
