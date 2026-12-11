@@ -2130,7 +2130,7 @@ export async function disconnectWhatsAppConnection(
 export type ChannelManageAction = 'disconnect' | 'delete';
 
 /**
- * Calls the `channel-manage` Supabase Edge Function as the signed-in workspace owner.
+ * Calls the `channel_manage` Supabase Edge Function as the signed-in workspace owner.
  * - 'disconnect': disconnects an Instagram channel (removes its saved access credentials).
  * - 'delete': permanently deletes a disconnected channel and all its data
  *   (conversations, messages, comments, AI learning records and credentials).
@@ -2164,7 +2164,7 @@ export async function manageChannelConnection(params: {
     throw new Error('A valid active workspace ID is required.');
   }
 
-  const { data, error, response } = await supabase.functions.invoke('channel-manage', {
+  const { data, error, response } = await supabase.functions.invoke('channel_manage', {
     body: {
       action: params.action,
       connection_id: connectionId,
