@@ -470,8 +470,12 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
           setStored(STORAGE_KEYS.AGENTS, agents);
           return jsonResponse({ agent: supaAgent });
         }
-      } catch (e) {
-        console.warn('[Zivofly] Supabase agent creation error, falling back locally:', e);
+      } catch (e: any) {
+        console.warn('[Zivofly] Supabase agent creation error:', e);
+        return jsonResponse(
+          { error: `Could not save the agent to the database: ${e?.message || 'unknown error'}` },
+          502,
+        );
       }
     }
 
@@ -631,6 +635,12 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
           if (supaAgent) updated = supaAgent;
         } catch (e) {
           console.warn('[Zivofly] Supabase agent update error:', e);
+          if (!statusChanged) {
+            return jsonResponse(
+              { error: `Could not save the agent to the database: ${(e as any)?.message || 'unknown error'}` },
+              502,
+            );
+          }
           if (statusChanged) {
             return jsonResponse(
               {

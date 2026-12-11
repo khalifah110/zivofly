@@ -513,10 +513,10 @@ export function mapSupabaseAgentToFrontend(row: any, docRows: any[] = [], userId
     userId: row.created_by || userId || '',
     workspaceId: row.workspace_id || undefined,
     name: row.name || 'AI Concierge',
-    description: ext.shortDescription ?? row.description ?? '',
+    description: ext.shortDescription ?? row.role_prompt ?? '',
     platforms: Array.isArray(ext.platforms) ? ext.platforms : ['whatsapp', 'instagram'],
-    roleAndDuties: ext.roleAndDuties ?? row.description ?? '',
-    openingLine: row.greeting || ext.openingLine || '',
+    roleAndDuties: ext.roleAndDuties ?? row.role_prompt ?? '',
+    openingLine: ext.openingLine || '',
     tone: row.tone || '',
     status: row.status === 'paused' ? 'paused' : 'active',
     customVoice: ext.customVoice,
@@ -1591,8 +1591,9 @@ export async function createSupabaseAgent(agentData: Partial<Agent>, userId: str
     workspace_id: workspaceId,
     created_by: userId,
     name: agentData.name || 'AI Concierge',
-    description: agentData.roleAndDuties || agentData.description || '',
-    greeting: agentData.openingLine || '',
+    // agents.description was renamed to role_prompt and greeting was dropped (2026-11-27).
+    // The opening line is kept in the extended config metadata instead.
+    role_prompt: agentData.roleAndDuties || agentData.description || '',
     tone: agentData.tone || 'friendly',
     status: agentData.status || 'active',
     always_on: agentData.availability?.is24x7 ?? true,
@@ -1629,9 +1630,8 @@ export async function updateSupabaseAgent(
 
   if (updates.name !== undefined) payload.name = updates.name;
   if (updates.roleAndDuties !== undefined || updates.description !== undefined) {
-    payload.description = updates.roleAndDuties ?? updates.description ?? '';
+    payload.role_prompt = updates.roleAndDuties ?? updates.description ?? '';
   }
-  if (updates.openingLine !== undefined) payload.greeting = updates.openingLine;
   if (updates.tone !== undefined) payload.tone = updates.tone;
   if (updates.status !== undefined) payload.status = updates.status;
   if (updates.availability !== undefined) {
