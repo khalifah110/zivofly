@@ -1134,13 +1134,15 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
     const conv = convs.find(c => c.id === convId);
     const sender = (body?.sender || body?.role || 'agent') as 'customer' | 'agent' | 'human';
     const text = body?.text || body?.message || body?.content || '';
+    const replyMode: 'public' | 'dm' | undefined =
+      body?.reply_mode === 'dm' ? 'dm' : body?.reply_mode === 'public' ? 'public' : undefined;
 
     if (!conv) {
       if (isSupabaseConfigured && userId && !userId.startsWith('user_default')) {
         try {
           const savedMsg =
             sender === 'human'
-              ? await sendSupabaseHumanReply(convId, text, userId)
+              ? await sendSupabaseHumanReply(convId, text, userId, replyMode)
               : await sendSupabaseMessage(convId, text, sender as any, userId);
           return jsonResponse({ message: savedMsg });
         } catch (e: any) {
@@ -1161,7 +1163,7 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
     // Send first; if delivery fails, report the error instead of pretending it was sent.
     if (sender === 'human' && isSupabaseConfigured && userId && !userId.startsWith('user_default')) {
       try {
-        const savedMsg = await sendSupabaseHumanReply(convId, text, userId);
+        const savedMsg = await sendSupabaseHumanReply(convId, text, userId, replyMode);
         newMsg = { ...newMsg, ...savedMsg };
       } catch (e: any) {
         return jsonResponse({ error: e?.message || 'Failed to send reply' }, 400);

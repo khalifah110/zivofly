@@ -4050,12 +4050,15 @@ export async function sendSupabaseMessage(
  * - Instagram conversations: calls the `instagram-send` Edge Function the same way.
  * - Messenger (Facebook Page) conversations: calls the `messenger-send` Edge Function.
  * - Any other conversation: saves to the database only (same as before).
+ * For comment conversations, `replyMode` picks a public reply under the comment ('public', default)
+ * or a private DM to the commenter ('dm').
  * Throws with a readable message when delivery fails.
  */
 export async function sendSupabaseHumanReply(
   conversationId: string,
   text: string,
-  userId?: string
+  userId?: string,
+  replyMode?: 'public' | 'dm'
 ): Promise<ChatMessage> {
   if (!supabase) throw new Error('Supabase client not configured');
 
@@ -4079,18 +4082,27 @@ export async function sendSupabaseHumanReply(
     const fn = channel === 'instagram' ? 'instagram-send' : 'messenger-send';
     const label = channel === 'instagram' ? 'Instagram' : 'Messenger';
     const { data, error, response } = await supabase.functions.invoke(fn, {
-      body: { conversation_id: conversationId, text },
+      body: { conversation_id: conversationId, text, ...(replyMode ? { reply_mode: replyMode } : {}) },
     });
     if (error || !data || data.success !== true) {
       const message = await extractEdgeFunctionErrorMessage(error, response, data);
       throw new Error(message || `Failed to send the ${label} reply. Please try again.`);
     }
     const m = data.message || {};
+    const meta = m.metadata || {};
     return {
       id: m.id || `msg_${Date.now()}`,
       sender: 'human',
       text: m.content ?? text,
       timestamp: m.created_at || new Date().toISOString(),
+      replyKind:
+        meta.surface === 'comment'
+          ? meta.sent_as_dm
+            ? 'dm'
+            : meta.replied_publicly
+            ? 'public'
+            : undefined
+          : undefined,
     };
   }
 

@@ -182,6 +182,8 @@ export const InboxPage: React.FC<InboxPageProps> = ({
   );
   const [messageText, setMessageText] = useState('');
   const [sendAsRole, setSendAsRole] = useState<'customer' | 'human'>('customer');
+  // Comments: a human reply goes either publicly under the comment or as a private DM (one at a time)
+  const [commentReplyMode, setCommentReplyMode] = useState<'public' | 'dm'>('public');
   const [sending, setSending] = useState(false);
 
   // Chats (DMs, calls) and Comments (replies to comments on posts) are shown separately
@@ -268,6 +270,11 @@ export const InboxPage: React.FC<InboxPageProps> = ({
     filteredConversations[0] ||
     viewConversations[0];
   const activeIsComment = isCommentConversation(activeConv);
+
+  // Every comment conversation starts on Public reply
+  useEffect(() => {
+    setCommentReplyMode('public');
+  }, [activeConv?.id]);
 
   // Keep selectedConvId valid when switching filters or hiding conversations
   useEffect(() => {
@@ -493,6 +500,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
           sender: effectiveSender,
           content,
           text: content,
+          ...(activeIsComment && effectiveSender === 'human' ? { reply_mode: commentReplyMode } : {}),
         }),
       });
 
@@ -1217,6 +1225,43 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                   </div>
                 </div>
 
+                {activeIsComment && sendAsRole === 'human' && (
+                  <div className="flex items-center justify-between gap-2 mb-2 px-1">
+                    <span className="text-[11px] text-muted-foreground">Reply as:</span>
+                    <div className="flex rounded-md border border-border p-0.5 bg-secondary/30">
+                      <button
+                        type="button"
+                        onClick={() => setCommentReplyMode('public')}
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] rounded transition-colors cursor-pointer ${
+                          commentReplyMode === 'public'
+                            ? 'bg-background font-medium text-foreground shadow-xs'
+                            : 'text-muted-foreground'
+                        }`}
+                      >
+                        <Globe className="size-3" />
+                        Public reply
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCommentReplyMode('dm')}
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] rounded transition-colors cursor-pointer ${
+                          commentReplyMode === 'dm'
+                            ? 'bg-background font-medium text-foreground shadow-xs'
+                            : 'text-muted-foreground'
+                        }`}
+                      >
+                        <Mail className="size-3" />
+                        Private DM
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {activeIsComment && sendAsRole === 'human' && commentReplyMode === 'dm' && (
+                  <p className="mb-2 px-1 text-[11px] text-muted-foreground">
+                    Sends a private message to the commenter. Meta allows only one private DM per comment, within 7 days of the comment.
+                  </p>
+                )}
+
                 <div className="flex items-center gap-2">
                   <input
                     type="text"
@@ -1228,7 +1273,9 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                           ? 'Type customer message (agent will reply)...'
                           : 'Type customer message (AI replies paused for this conversation)...'
                         : activeIsComment
-                        ? 'Type a public reply to their latest comment...'
+                        ? commentReplyMode === 'dm'
+                          ? 'Type a private DM to the person who commented...'
+                          : 'Type a public reply to their latest comment...'
                         : 'Type human staff reply (agent remains silent)...'
                     }
                     className="flex-1 rounded-lg border border-border bg-background px-3.5 py-2 text-sm text-foreground focus:border-primary focus:outline-none"
