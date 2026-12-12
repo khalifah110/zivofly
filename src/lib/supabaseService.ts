@@ -4150,12 +4150,13 @@ export async function sendSupabaseHumanReply(
 /**
  * Deletes a public reply to a comment (written by staff or the AI) from Instagram or Facebook,
  * through the `instagram-send` / `messenger-send` Edge Function (action "delete_reply").
- * The message stays in the Inbox, marked as deleted. Throws with a readable message on failure.
+ * Returns the ids of replies to a deleted customer comment (the platform deletes those with it).
+ * Throws with a readable message on failure.
  */
 export async function deleteSupabaseCommentReply(
   conversationId: string,
   messageId: string
-): Promise<void> {
+): Promise<string[]> {
   if (!supabase) throw new Error('Supabase client not configured');
   const { data: conv } = await supabase
     .from('conversations')
@@ -4182,6 +4183,7 @@ export async function deleteSupabaseCommentReply(
     const message = await extractEdgeFunctionErrorMessage(error, response, data);
     throw new Error(message || 'Could not delete the reply. Please try again.');
   }
+  return Array.isArray(data.related_message_ids) ? data.related_message_ids : [];
 }
 
 // ==========================================

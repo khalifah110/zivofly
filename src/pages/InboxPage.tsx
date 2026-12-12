@@ -240,7 +240,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
     }
     setHiddenMsgIds(hideMessageInInbox(workspaceId, messageId));
     setMsgPendingDelete(null);
-    toast.success(`Removed from Inbox (still on ${platformLabel}).`);
+    toast.success('Deleted from Inbox.');
   };
 
   const renderMessageText = (m: ChatMessage) =>
@@ -271,8 +271,8 @@ export const InboxPage: React.FC<InboxPageProps> = ({
           onClick={() => handleDeletePublicReply(messageId)}
           onMouseLeave={() => setReplyPendingPlatformDelete((cur) => (cur === messageId ? null : cur))}
           disabled={busy}
-          title={`Delete this ${what} from ${platformLabel}`}
-          aria-label={`Delete this ${what} from ${platformLabel}`}
+          title={`Delete this ${what} from ${platformLabel} and the Inbox`}
+          aria-label={`Delete this ${what} from ${platformLabel} and the Inbox`}
           className={`self-center shrink-0 inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-[10px] font-semibold transition-opacity cursor-pointer disabled:opacity-60 ${
             pending || busy
               ? 'opacity-100 bg-red-600 text-white'
@@ -280,7 +280,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
           }`}
         >
           <Trash2 className="size-3.5" />
-          {busy ? <span>Deleting...</span> : pending && <span>Delete from {platformLabel}?</span>}
+          {busy ? <span>Deleting...</span> : pending && <span>Delete everywhere?</span>}
         </button>
       );
     }
@@ -289,8 +289,12 @@ export const InboxPage: React.FC<InboxPageProps> = ({
         type="button"
         onClick={() => handleDeleteMessage(messageId)}
         onMouseLeave={() => setMsgPendingDelete((cur) => (cur === messageId ? null : cur))}
-        title={`Remove from Inbox only (it stays on ${platformLabel})`}
-        aria-label="Remove message from Inbox"
+        title={
+          m.publicReplyDeleted
+            ? 'Delete from Inbox (already deleted on the platform)'
+            : `Delete from Inbox (${platformLabel} does not allow apps to delete this)`
+        }
+        aria-label="Delete message from Inbox"
         className={`self-center shrink-0 inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-[10px] font-semibold transition-opacity cursor-pointer ${
           msgPendingDelete === messageId
             ? 'opacity-100 bg-red-600 text-white'
@@ -298,7 +302,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
         }`}
       >
         <Trash2 className="size-3.5" />
-        {msgPendingDelete === messageId && <span>Remove from Inbox?</span>}
+        {msgPendingDelete === messageId && <span>{m.publicReplyDeleted ? 'Delete?' : 'Delete from Inbox?'}</span>}
       </button>
     );
   };
@@ -337,14 +341,34 @@ export const InboxPage: React.FC<InboxPageProps> = ({
     }
     setDeletingReplyId(messageId);
     try {
-      await deleteSupabaseCommentReply(activeConv.id, messageId);
+      const relatedIds = await deleteSupabaseCommentReply(activeConv.id, messageId);
+      // One delete: gone on Instagram/Facebook AND from the Inbox. Deleting a customer's comment
+      // also deletes the replies under it on the platform, so remove those from the Inbox too.
+      const target = activeConv.messages.find((m) => m.id === messageId);
+      const parentCommentId = target?.sender === 'customer' ? target.comment?.commentId : undefined;
+      const toHide = new Set<string>([messageId, ...relatedIds]);
+      if (parentCommentId) {
+        activeConv.messages.forEach((m) => {
+          if (m.sender !== 'customer' && m.replyToCommentId === parentCommentId) toHide.add(m.id);
+        });
+      }
+      let hidden = hiddenMsgIds;
+      toHide.forEach((id) => {
+        hidden = hideMessageInInbox(workspaceId, id);
+      });
+      setHiddenMsgIds(hidden);
       applyConversationUpdate({
         ...activeConv,
         messages: activeConv.messages.map((m) =>
-          m.id === messageId ? { ...m, publicReplyDeleted: true } : m
+          toHide.has(m.id) ? { ...m, publicReplyDeleted: true } : m
         ),
       });
-      toast.success(`Deleted from ${platformLabel}.`);
+      if (replyTarget && parentCommentId === replyTarget.commentId) setReplyTarget(null);
+      toast.success(
+        parentCommentId
+          ? `Comment and its replies deleted from ${platformLabel} and the Inbox.`
+          : `Deleted from ${platformLabel} and the Inbox.`
+      );
     } catch (err: any) {
       toast.error(err?.message || 'Could not delete it. Please try again.');
     } finally {
