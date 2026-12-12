@@ -505,6 +505,10 @@ export interface ChatMessage {
   };
   /** How a reply to a comment was delivered */
   replyKind?: 'public' | 'dm' | 'both';
+  /** The comment this reply answers (comment conversations) */
+  replyToCommentId?: string;
+  /** The public reply was deleted from Instagram/Facebook */
+  publicReplyDeleted?: boolean;
 }
 
 export type ConversationStatus =

@@ -17,11 +17,13 @@ import {
   Globe,
   Mail,
   Trash2,
+  Reply,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { ChannelIcon } from '../components/ChannelIcon';
 import { ChatMessage, Conversation, ConversationStatus, PlatformType } from '../types';
 import { apiFetch } from '../lib/api';
+import { deleteSupabaseCommentReply } from '../lib/supabaseService';
 import { AgentResponseRating } from '../components/AgentResponseRating';
 import { TakeoverSlider } from '../components/TakeoverSlider';
 import {
@@ -182,6 +184,10 @@ export const InboxPage: React.FC<InboxPageProps> = ({
   const [messageText, setMessageText] = useState('');
   // Comments: a human reply goes either publicly under the comment or as a private DM (one at a time)
   const [commentReplyMode, setCommentReplyMode] = useState<'public' | 'dm'>('public');
+  // Comments: the specific comment staff chose to reply to (null = the latest comment)
+  const [replyTarget, setReplyTarget] = useState<{ commentId: string; text: string } | null>(null);
+  const [replyPendingPlatformDelete, setReplyPendingPlatformDelete] = useState<string | null>(null);
+  const [deletingReplyId, setDeletingReplyId] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
 
   // Chats (DMs, calls) and Comments (replies to comments on posts) are shown separately
@@ -272,7 +278,45 @@ export const InboxPage: React.FC<InboxPageProps> = ({
   // Every comment conversation starts on Public reply
   useEffect(() => {
     setCommentReplyMode('public');
+    setReplyTarget(null);
+    setReplyPendingPlatformDelete(null);
   }, [activeConv?.id]);
+
+  // Text of a customer comment, by its Instagram/Facebook comment id
+  const commentTextById = useMemo(() => {
+    const map = new Map<string, string>();
+    (activeConv?.messages || []).forEach((m) => {
+      if (m.sender === 'customer' && m.comment?.commentId) map.set(m.comment.commentId, m.text);
+    });
+    return map;
+  }, [activeConv?.messages]);
+
+  const platformLabel = activeConv?.platform === 'messenger' ? 'Facebook' : 'Instagram';
+
+  // Delete a public comment reply (staff or AI) from Instagram/Facebook; it stays in the Inbox, marked deleted
+  const handleDeletePublicReply = async (messageId: string) => {
+    if (!activeConv || deletingReplyId) return;
+    if (replyPendingPlatformDelete !== messageId) {
+      setReplyPendingPlatformDelete(messageId);
+      return;
+    }
+    setDeletingReplyId(messageId);
+    try {
+      await deleteSupabaseCommentReply(activeConv.id, messageId);
+      applyConversationUpdate({
+        ...activeConv,
+        messages: activeConv.messages.map((m) =>
+          m.id === messageId ? { ...m, publicReplyDeleted: true } : m
+        ),
+      });
+      toast.success(`Reply deleted from ${platformLabel}.`);
+    } catch (err: any) {
+      toast.error(err?.message || 'Could not delete the reply. Please try again.');
+    } finally {
+      setDeletingReplyId(null);
+      setReplyPendingPlatformDelete(null);
+    }
+  };
 
   // Keep selectedConvId valid when switching filters or hiding conversations
   useEffect(() => {
@@ -493,6 +537,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
           content,
           text: content,
           ...(activeIsComment && effectiveSender === 'human' ? { reply_mode: commentReplyMode } : {}),
+          ...(activeIsComment && replyTarget ? { comment_id: replyTarget.commentId } : {}),
         }),
       });
 
@@ -512,6 +557,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
             ...newMsg,
             ...data.message,
           };
+          setReplyTarget(null);
           applyConversationUpdate({
             ...activeConv,
             messages: [...activeConv.messages, savedMsg],
@@ -978,6 +1024,47 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                           <span>Sent as DM</span>
                         </span>
                       )}
+                      {m.publicReplyDeleted && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-semibold">
+                          <Trash2 className="size-3" />
+                          <span>Public reply deleted from {platformLabel}</span>
+                        </span>
+                      )}
+                      {(m.replyKind === 'public' || m.replyKind === 'both') && !m.publicReplyDeleted && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeletePublicReply(m.id)}
+                          onMouseLeave={() =>
+                            setReplyPendingPlatformDelete((cur) => (cur === m.id ? null : cur))
+                          }
+                          disabled={deletingReplyId === m.id}
+                          title={`Delete this public reply from ${platformLabel}`}
+                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold transition-colors cursor-pointer disabled:opacity-60 ${
+                            replyPendingPlatformDelete === m.id
+                              ? 'bg-red-600 text-white'
+                              : 'bg-white/20 hover:bg-white/30'
+                          }`}
+                        >
+                          <Trash2 className="size-3" />
+                          <span>
+                            {deletingReplyId === m.id
+                              ? 'Deleting...'
+                              : replyPendingPlatformDelete === m.id
+                              ? `Delete from ${platformLabel}?`
+                              : `Delete from ${platformLabel}`}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  ) : null;
+                const replyRef =
+                  activeIsComment && !isCustomer && m.replyToCommentId && commentTextById.get(m.replyToCommentId) ? (
+                    <div className="mb-1.5 rounded-lg border-l-2 border-white/60 bg-white/15 px-2 py-1 text-[11px] opacity-90">
+                      <div className="flex items-center gap-1 font-semibold">
+                        <Reply className="size-3" />
+                        <span>Reply to {activeConv.customerName}'s comment</span>
+                      </div>
+                      <p className="line-clamp-2">{commentTextById.get(m.replyToCommentId)}</p>
                     </div>
                   ) : null;
 
@@ -1018,17 +1105,31 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                             {renderMessageText(m)}
                           </div>
                         </div>
-                        {c?.postPermalink && (
-                          <a
-                            href={c.postPermalink}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
-                          >
-                            <ExternalLink className="size-3" />
-                            <span>View on {activeConv.platform === 'messenger' ? 'Facebook' : 'Instagram'}</span>
-                          </a>
-                        )}
+                        <div className="mt-2 flex flex-wrap items-center gap-3">
+                          {c?.commentId && !m.unsent && (
+                            <button
+                              type="button"
+                              onClick={() => setReplyTarget({ commentId: c.commentId!, text: m.text })}
+                              className={`inline-flex items-center gap-1 text-[11px] font-semibold hover:underline cursor-pointer ${
+                                replyTarget?.commentId === c.commentId ? 'text-foreground' : 'text-primary'
+                              }`}
+                            >
+                              <Reply className="size-3" />
+                              <span>{replyTarget?.commentId === c.commentId ? 'Replying to this' : 'Reply'}</span>
+                            </button>
+                          )}
+                          {c?.postPermalink && (
+                            <a
+                              href={c.postPermalink}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
+                            >
+                              <ExternalLink className="size-3" />
+                              <span>View on {activeConv.platform === 'messenger' ? 'Facebook' : 'Instagram'}</span>
+                            </a>
+                          )}
+                        </div>
                       </div>
                       {renderDeleteButton(m.id)}
                     </div>
@@ -1072,6 +1173,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                               })}
                             </span>
                           </div>
+                          {replyRef}
                           {renderMessageText(m)}
                           {replyTag}
                         </div>
@@ -1098,6 +1200,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                             })}
                           </span>
                         </div>
+                        {replyRef}
                         {renderMessageText(m)}
                         {replyTag}
                       </div>
@@ -1143,6 +1246,25 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                 onSubmit={handleSendMessage}
                 className="border-t border-border p-3 bg-background"
               >
+                {activeIsComment && replyTarget && (
+                  <div className="mb-2 flex items-start justify-between gap-2 rounded-lg border-l-2 border-primary bg-secondary/40 px-3 py-1.5">
+                    <div className="min-w-0 text-[11px]">
+                      <div className="flex items-center gap-1 font-semibold text-foreground">
+                        <Reply className="size-3" />
+                        <span>Replying to {activeConv.customerName}'s comment</span>
+                      </div>
+                      <p className="text-muted-foreground line-clamp-2">{replyTarget.text}</p>
+                    </div>
+                    <button
+                      type="button"
+                      aria-label="Cancel reply to this comment"
+                      onClick={() => setReplyTarget(null)}
+                      className="shrink-0 inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground transition-colors cursor-pointer"
+                    >
+                      <X className="size-3.5" />
+                    </button>
+                  </div>
+                )}
                 {activeIsComment && (
                   <div className="flex items-center justify-between gap-2 mb-2 px-1">
                     <span className="text-[11px] text-muted-foreground">Reply as:</span>
@@ -1189,6 +1311,8 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                       activeIsComment
                         ? commentReplyMode === 'dm'
                           ? 'Type a private DM to the person who commented...'
+                          : replyTarget
+                          ? 'Type a public reply to this comment...'
                           : 'Type a public reply to their latest comment...'
                         : 'Type your reply...'
                     }

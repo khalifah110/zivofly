@@ -3804,6 +3804,11 @@ export async function getSupabaseConversations(userId: string): Promise<Conversa
                 ? 'dm'
                 : undefined
               : undefined,
+          replyToCommentId:
+            msgMeta.surface === 'comment' && m.direction === 'outbound'
+              ? msgMeta.reply_to_comment_id || msgMeta.ig_comment_id || msgMeta.fb_comment_id || undefined
+              : undefined,
+          publicReplyDeleted: msgMeta.public_reply_deleted === true,
         };
       });
 
@@ -4051,14 +4056,16 @@ export async function sendSupabaseMessage(
  * - Messenger (Facebook Page) conversations: calls the `messenger-send` Edge Function.
  * - Any other conversation: saves to the database only (same as before).
  * For comment conversations, `replyMode` picks a public reply under the comment ('public', default)
- * or a private DM to the commenter ('dm').
+ * or a private DM to the commenter ('dm'), and `commentId` picks which comment to answer
+ * (default: the customer's latest comment).
  * Throws with a readable message when delivery fails.
  */
 export async function sendSupabaseHumanReply(
   conversationId: string,
   text: string,
   userId?: string,
-  replyMode?: 'public' | 'dm'
+  replyMode?: 'public' | 'dm',
+  commentId?: string
 ): Promise<ChatMessage> {
   if (!supabase) throw new Error('Supabase client not configured');
 
@@ -4082,7 +4089,12 @@ export async function sendSupabaseHumanReply(
     const fn = channel === 'instagram' ? 'instagram-send' : 'messenger-send';
     const label = channel === 'instagram' ? 'Instagram' : 'Messenger';
     const { data, error, response } = await supabase.functions.invoke(fn, {
-      body: { conversation_id: conversationId, text, ...(replyMode ? { reply_mode: replyMode } : {}) },
+      body: {
+        conversation_id: conversationId,
+        text,
+        ...(replyMode ? { reply_mode: replyMode } : {}),
+        ...(commentId ? { comment_id: commentId } : {}),
+      },
     });
     if (error || !data || data.success !== true) {
       const message = await extractEdgeFunctionErrorMessage(error, response, data);
@@ -4102,6 +4114,10 @@ export async function sendSupabaseHumanReply(
             : meta.replied_publicly
             ? 'public'
             : undefined
+          : undefined,
+      replyToCommentId:
+        meta.surface === 'comment'
+          ? meta.reply_to_comment_id || meta.ig_comment_id || meta.fb_comment_id || undefined
           : undefined,
     };
   }
@@ -4129,6 +4145,43 @@ export async function sendSupabaseHumanReply(
     text: m.content ?? text,
     timestamp: m.created_at || new Date().toISOString(),
   };
+}
+
+/**
+ * Deletes a public reply to a comment (written by staff or the AI) from Instagram or Facebook,
+ * through the `instagram-send` / `messenger-send` Edge Function (action "delete_reply").
+ * The message stays in the Inbox, marked as deleted. Throws with a readable message on failure.
+ */
+export async function deleteSupabaseCommentReply(
+  conversationId: string,
+  messageId: string
+): Promise<void> {
+  if (!supabase) throw new Error('Supabase client not configured');
+  const { data: conv } = await supabase
+    .from('conversations')
+    .select('connection_id')
+    .eq('id', conversationId)
+    .maybeSingle();
+  let channel: string | null = null;
+  if (conv?.connection_id) {
+    const { data: conn } = await supabase
+      .from('channel_connections')
+      .select('channel')
+      .eq('id', conv.connection_id)
+      .maybeSingle();
+    channel = conn?.channel ?? null;
+  }
+  if (channel !== 'instagram' && channel !== 'messenger') {
+    throw new Error('Only Instagram and Facebook comment replies can be deleted.');
+  }
+  const fn = channel === 'instagram' ? 'instagram-send' : 'messenger-send';
+  const { data, error, response } = await supabase.functions.invoke(fn, {
+    body: { action: 'delete_reply', conversation_id: conversationId, message_id: messageId },
+  });
+  if (error || !data || data.success !== true) {
+    const message = await extractEdgeFunctionErrorMessage(error, response, data);
+    throw new Error(message || 'Could not delete the reply. Please try again.');
+  }
 }
 
 // ==========================================
