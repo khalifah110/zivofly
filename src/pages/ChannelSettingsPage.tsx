@@ -71,16 +71,7 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
         active_days: connection.active_days || [0, 1, 2, 3, 4, 5, 6],
         timezone: connection.timezone || 'America/New_York',
       });
-      setCommentRules(
-        connection.comment_rules && connection.comment_rules.length > 0
-          ? connection.comment_rules
-          : (connection.comment_keywords || []).map((keyword) => ({
-              keyword,
-              reply: '',
-              send_dm: true,
-              reply_publicly: false,
-            }))
-      );
+      setCommentRules(connection.comment_rules || []);
       setMentionRules(connection.mention_rules || []);
     }
   }, [connection]);
@@ -129,9 +120,15 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
       };
 
       if (hasCommentRules) {
+        // Every rule needs both a keyword and a reply text (no AI-written rule replies)
         const cleanRules = commentRules
           .map((r) => ({ ...r, keyword: r.keyword.trim(), reply: r.reply.trim() }))
-          .filter((r) => r.keyword);
+          .filter((r) => r.keyword || r.reply);
+        if (cleanRules.some((r) => !r.keyword || !r.reply)) {
+          toast.error('Each comment rule needs both a keyword and a reply. Fill in or remove the empty rule.');
+          setSaving(false);
+          return;
+        }
         if (cleanRules.some((r) => !r.send_dm && !r.reply_publicly)) {
           toast.error('Each comment rule needs "Send as DM" or "Reply under comment" turned on');
           setSaving(false);
@@ -144,11 +141,15 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
       }
 
       if (hasMentions) {
-        Object.assign(payload, {
-          mention_rules: mentionRules
-            .map((r) => ({ keyword: r.keyword.trim(), reply: r.reply.trim() }))
-            .filter((r) => r.keyword),
-        });
+        const cleanMentionRules = mentionRules
+          .map((r) => ({ keyword: r.keyword.trim(), reply: r.reply.trim() }))
+          .filter((r) => r.keyword || r.reply);
+        if (cleanMentionRules.some((r) => !r.keyword || !r.reply)) {
+          toast.error('Each mention rule needs both a keyword and a reply. Fill in or remove the empty rule.');
+          setSaving(false);
+          return;
+        }
+        Object.assign(payload, { mention_rules: cleanMentionRules });
       }
 
       const res = await apiFetch(`/api/connections/${connection.id}`, {
@@ -419,8 +420,8 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
                   <div>
                     <div className="text-xs font-medium text-foreground">Comment reply rules</div>
                     <div className="text-xs text-muted-foreground">
-                      When a comment contains the keyword, Zivofly sends your reply. Leave the
-                      reply empty to let the AI agent write it.
+                      When a comment contains the keyword, Zivofly sends your reply. Each rule
+                      needs a keyword and a reply.
                     </div>
                   </div>
 
@@ -544,9 +545,8 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
                         <div className="text-xs font-medium text-foreground">Mention reply rules</div>
                         <div className="text-xs text-muted-foreground">
                           When a mention contains the keyword, Zivofly replies publicly on that post or
-                          comment (Instagram doesn't allow DMs for mentions). Leave the reply empty to let
-                          the AI agent write it. Every mention shows in Inbox → Comments, so you can also
-                          answer by hand.
+                          comment (Instagram doesn't allow DMs for mentions). Each rule needs a keyword and
+                          a reply. Every mention shows in Inbox → Comments, so you can also answer by hand.
                         </div>
                       </div>
 

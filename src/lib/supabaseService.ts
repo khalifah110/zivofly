@@ -1777,12 +1777,12 @@ export async function updateSupabaseConnection(
           send_dm: r.send_dm !== false,
           reply_publicly: r.reply_publicly === true,
         }))
-        .filter((r) => r.keyword);
+        .filter((r) => r.keyword && r.reply);
     }
     if (updates.mention_rules !== undefined) {
       nextSettings.mention_rules = (updates.mention_rules || [])
         .map((r) => ({ keyword: String(r.keyword || '').trim(), reply: String(r.reply || '').trim() }))
-        .filter((r) => r.keyword);
+        .filter((r) => r.keyword && r.reply);
     }
     payload.settings = nextSettings;
   }
