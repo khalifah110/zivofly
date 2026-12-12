@@ -5,7 +5,7 @@ import { startMessengerPageLogin } from './supabaseService';
  *
  * Works like Instagram: a same-tab redirect, not a popup.
  * 1. `beginMessengerLogin` remembers the chosen agent and sends the tab to Facebook.
- * 2. The `messenger-oauth` edge function saves the Pages the user granted and redirects to
+ * 2. The `messenger_oauth` edge function saves the Pages the user granted and redirects to
  *    /messenger-connected.
  * 3. `handleMessengerLoginReturn` (called from main.tsx) saves the result and returns
  *    the tab to /connect/messenger.

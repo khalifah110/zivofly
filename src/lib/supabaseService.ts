@@ -2000,7 +2000,7 @@ export async function connectWhatsAppEmbeddedSignup(
 }
 
 /**
- * Asks the `instagram-oauth` Supabase Edge Function for a real Instagram Business Login
+ * Asks the `instagram_oauth` Supabase Edge Function for a real Instagram Business Login
  * link (Instagram API with Instagram Login). The signed-in owner opens the link in a
  * popup; Instagram then sends the user back to the edge function, which stores the
  * connection and redirects the popup to /instagram-connected.
@@ -2029,7 +2029,7 @@ export async function startInstagramBusinessLogin(params: {
     throw new Error('A valid active workspace is required before connecting Instagram.');
   }
 
-  const { data, error, response } = await supabase.functions.invoke('instagram-oauth', {
+  const { data, error, response } = await supabase.functions.invoke('instagram_oauth', {
     body: {
       workspace_id: workspaceId,
       agent_id: isValidUuid(params.agentId) ? params.agentId : null,
@@ -2045,7 +2045,7 @@ export async function startInstagramBusinessLogin(params: {
 
 /**
  * Starts the real Facebook Page login for Messenger (Meta app zivoflymg) through the
- * `messenger-oauth` Supabase Edge Function. Returns the Facebook authorization URL.
+ * `messenger_oauth` Supabase Edge Function. Returns the Facebook authorization URL.
  */
 export async function startMessengerPageLogin(params: {
   workspaceId?: string | null;
@@ -2071,7 +2071,7 @@ export async function startMessengerPageLogin(params: {
     throw new Error('A valid active workspace is required before connecting Facebook.');
   }
 
-  const { data, error, response } = await supabase.functions.invoke('messenger-oauth', {
+  const { data, error, response } = await supabase.functions.invoke('messenger_oauth', {
     body: {
       workspace_id: workspaceId,
       agent_id: isValidUuid(params.agentId) ? params.agentId : null,

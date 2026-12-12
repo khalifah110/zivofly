@@ -7,7 +7,7 @@ import { startInstagramBusinessLogin } from './supabaseService';
  * popup and the page that opened it, so a popup cannot report back reliably.
  *
  * 1. `beginInstagramLogin` remembers the chosen agent and sends the tab to Instagram.
- * 2. The `instagram-oauth` edge function finishes the login and redirects to
+ * 2. The `instagram_oauth` edge function finishes the login and redirects to
  *    /instagram-connected.
  * 3. `handleInstagramLoginReturn` (called from main.tsx) saves the result and returns
  *    the tab to /connect/instagram.
