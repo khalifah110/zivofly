@@ -577,6 +577,7 @@ export function mapSupabaseConnectionToFrontend(row: any, userId = ''): ChannelC
     reply_tags: row.reply_tags ?? false,
     comment_keywords: row.comment_keywords || [],
     comment_rules: Array.isArray(row.settings?.comment_rules) ? row.settings.comment_rules : [],
+    mention_rules: Array.isArray(row.settings?.mention_rules) ? row.settings.mention_rules : [],
     tag_accounts: row.tag_accounts || [],
     always_on: row.always_on ?? true,
     active_from: row.active_from ? String(row.active_from).slice(0, 5) : '08:00',
@@ -1759,22 +1760,31 @@ export async function updateSupabaseConnection(
   if (updates.active_days !== undefined) payload.active_days = updates.active_days;
   if (updates.timezone !== undefined) payload.timezone = updates.timezone;
 
-  // Comment reply rules live in settings.comment_rules; keep the other settings keys.
-  if (updates.comment_rules !== undefined) {
+  // Comment reply rules live in settings.comment_rules and @mention rules in settings.mention_rules;
+  // keep the other settings keys.
+  if (updates.comment_rules !== undefined || updates.mention_rules !== undefined) {
     const { data: current } = await supabase
       .from('channel_connections')
       .select('settings')
       .eq('id', connId)
       .maybeSingle();
-    const rules = (updates.comment_rules || [])
-      .map((r) => ({
-        keyword: String(r.keyword || '').trim(),
-        reply: String(r.reply || '').trim(),
-        send_dm: r.send_dm !== false,
-        reply_publicly: r.reply_publicly === true,
-      }))
-      .filter((r) => r.keyword);
-    payload.settings = { ...(current?.settings || {}), comment_rules: rules };
+    const nextSettings: Record<string, any> = { ...(current?.settings || {}) };
+    if (updates.comment_rules !== undefined) {
+      nextSettings.comment_rules = (updates.comment_rules || [])
+        .map((r) => ({
+          keyword: String(r.keyword || '').trim(),
+          reply: String(r.reply || '').trim(),
+          send_dm: r.send_dm !== false,
+          reply_publicly: r.reply_publicly === true,
+        }))
+        .filter((r) => r.keyword);
+    }
+    if (updates.mention_rules !== undefined) {
+      nextSettings.mention_rules = (updates.mention_rules || [])
+        .map((r) => ({ keyword: String(r.keyword || '').trim(), reply: String(r.reply || '').trim() }))
+        .filter((r) => r.keyword);
+    }
+    payload.settings = nextSettings;
   }
 
   const { data, error } = await supabase

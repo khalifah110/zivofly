@@ -555,6 +555,12 @@ export interface CommentReplyRule {
   reply_publicly: boolean;
 }
 
+/** Instagram @mention rule: when a mention contains `keyword`, post `reply` publicly (empty = AI writes it). */
+export interface MentionReplyRule {
+  keyword: string;
+  reply: string;
+}
+
 export interface ChannelConnection {
   id: string;
   user_id: string;
@@ -572,6 +578,8 @@ export interface ChannelConnection {
   reply_tags: boolean;
   comment_keywords: string[];
   comment_rules?: CommentReplyRule[];
+  /** Instagram @mention reply rules (public replies only), stored in settings.mention_rules */
+  mention_rules?: MentionReplyRule[];
   tag_accounts: string[];
   always_on: boolean;
   active_from: string;
