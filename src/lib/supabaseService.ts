@@ -4052,7 +4052,7 @@ export async function sendSupabaseMessage(
  * Sends a human agent's Inbox reply.
  * - WhatsApp conversations: calls the `whatsapp-send` Edge Function, which delivers the
  *   message through Meta and saves it in `messages` (with delivery_status sent/failed).
- * - Instagram conversations: calls the `instagram-send` Edge Function the same way.
+ * - Instagram conversations: calls the `instagram_send` Edge Function the same way.
  * - Messenger (Facebook Page) conversations: calls the `messenger_send` Edge Function.
  * - Any other conversation: saves to the database only (same as before).
  * For comment conversations, `replyMode` picks a public reply under the comment ('public', default)
@@ -4086,7 +4086,7 @@ export async function sendSupabaseHumanReply(
   }
 
   if (channel === 'instagram' || channel === 'messenger') {
-    const fn = channel === 'instagram' ? 'instagram-send' : 'messenger_send';
+    const fn = channel === 'instagram' ? 'instagram_send' : 'messenger_send';
     const label = channel === 'instagram' ? 'Instagram' : 'Messenger';
     const { data, error, response } = await supabase.functions.invoke(fn, {
       body: {
@@ -4149,7 +4149,7 @@ export async function sendSupabaseHumanReply(
 
 /**
  * Deletes a public reply to a comment (written by staff or the AI) from Instagram or Facebook,
- * through the `instagram-send` / `messenger_send` Edge Function (action "delete_reply").
+ * through the `instagram_send` / `messenger_send` Edge Function (action "delete_reply").
  * Returns the ids of replies to a deleted customer comment (the platform deletes those with it).
  * Throws with a readable message on failure.
  */
@@ -4175,7 +4175,7 @@ export async function deleteSupabaseCommentReply(
   if (channel !== 'instagram' && channel !== 'messenger') {
     throw new Error('Only Instagram and Facebook comment replies can be deleted.');
   }
-  const fn = channel === 'instagram' ? 'instagram-send' : 'messenger_send';
+  const fn = channel === 'instagram' ? 'instagram_send' : 'messenger_send';
   const { data, error, response } = await supabase.functions.invoke(fn, {
     body: { action: 'delete_reply', conversation_id: conversationId, message_id: messageId },
   });
