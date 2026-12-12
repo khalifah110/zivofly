@@ -555,9 +555,10 @@ export interface CommentReplyRule {
   reply_publicly: boolean;
 }
 
-/** Instagram @mention rule: when a mention contains `keyword`, post `reply` publicly (empty = AI writes it). */
+/** Instagram @mention rule: when the account `handle` @mentions you, post `reply` publicly. */
 export interface MentionReplyRule {
-  keyword: string;
+  /** Instagram username of the account that mentions you, without the @ */
+  handle: string;
   reply: string;
 }
 

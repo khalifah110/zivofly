@@ -44,7 +44,7 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
 
   // Instagram / Facebook Page comment automation: "if a comment contains X, reply with Y"
   const [commentRules, setCommentRules] = useState<CommentReplyRule[]>([]);
-  // Instagram @mentions: "if a mention contains X, reply publicly with Y" (separate from comment rules)
+  // Instagram @mentions: "when @handle mentions you, reply publicly with Y" (separate from comment rules)
   const [mentionRules, setMentionRules] = useState<MentionReplyRule[]>([]);
 
   const [saving, setSaving] = useState(false);
@@ -142,10 +142,15 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
 
       if (hasMentions) {
         const cleanMentionRules = mentionRules
-          .map((r) => ({ keyword: r.keyword.trim(), reply: r.reply.trim() }))
-          .filter((r) => r.keyword || r.reply);
-        if (cleanMentionRules.some((r) => !r.keyword || !r.reply)) {
-          toast.error('Each mention rule needs both a keyword and a reply. Fill in or remove the empty rule.');
+          .map((r) => ({ handle: r.handle.trim().replace(/^@+/, '').toLowerCase(), reply: r.reply.trim() }))
+          .filter((r) => r.handle || r.reply);
+        if (cleanMentionRules.some((r) => !r.handle || !r.reply)) {
+          toast.error('Each mention rule needs both an account handle and a reply. Fill in or remove the empty rule.');
+          setSaving(false);
+          return;
+        }
+        if (cleanMentionRules.some((r) => !/^[a-z0-9._]{1,30}$/.test(r.handle))) {
+          toast.error('Account handles can only use letters, numbers, dots and underscores, e.g. @northstar_home.');
           setSaving(false);
           return;
         }
@@ -544,9 +549,10 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
                       <div>
                         <div className="text-xs font-medium text-foreground">Mention reply rules</div>
                         <div className="text-xs text-muted-foreground">
-                          When a mention contains the keyword, Zivofly replies publicly on that post or
-                          comment (Instagram doesn't allow DMs for mentions). Each rule needs a keyword and
-                          a reply. Every mention shows in Inbox → Comments, so you can also answer by hand.
+                          When this account @mentions you in a post or comment, Zivofly replies publicly
+                          there (Instagram doesn't allow DMs for mentions). Each rule needs an account
+                          handle and a reply. Every mention shows in Inbox → Comments, so you can also
+                          answer by hand.
                         </div>
                       </div>
 
@@ -558,10 +564,10 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
                           <div className="flex items-center gap-2">
                             <input
                               type="text"
-                              aria-label="Mention keyword"
-                              placeholder="Keyword, e.g. love"
-                              value={rule.keyword}
-                              onChange={(e) => updateMentionRule(index, { keyword: e.target.value })}
+                              aria-label="Account handle"
+                              placeholder="Account, e.g. @northstar_home"
+                              value={rule.handle}
+                              onChange={(e) => updateMentionRule(index, { handle: e.target.value })}
                               className="w-40 rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none"
                             />
                             <input
@@ -589,7 +595,7 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
                       <button
                         type="button"
                         onClick={() =>
-                          setMentionRules((prev) => [...prev, { keyword: '', reply: '' }])
+                          setMentionRules((prev) => [...prev, { handle: '', reply: '' }])
                         }
                         className="flex items-center gap-1.5 rounded-lg border border-border bg-background hover:bg-accent px-3 py-2 text-xs font-medium text-foreground transition-colors cursor-pointer"
                       >
