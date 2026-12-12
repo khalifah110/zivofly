@@ -1041,7 +1041,11 @@ export const InboxPage: React.FC<InboxPageProps> = ({
 
             {/* Messages Thread */}
             <div className="flex-1 overflow-y-auto p-4 space-y-3.5">
-              {activeConv.messages.filter((m) => !hiddenMsgIds.has(m.id)).map((m) => {
+              {activeConv.messages
+                // Comments and public replies that still exist on Instagram/Facebook are always shown
+                // (older versions of the app could only hide them), so they can be deleted for real.
+                .filter((m) => !hiddenMsgIds.has(m.id) || canDeleteOnPlatform(m))
+                .map((m) => {
                 const isCustomer = m.sender === 'customer';
                 const isAgent = m.sender === 'agent';
                 const replyTag =
