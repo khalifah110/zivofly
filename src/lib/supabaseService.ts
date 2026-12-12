@@ -2187,9 +2187,18 @@ export async function manageChannelConnection(params: {
   }
 
   const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
-  const session = sessionData?.session;
+  let session = sessionData?.session;
   if (sessionErr || !session?.access_token || !session?.user?.id) {
     throw new Error('Your session has expired. Please sign in again.');
+  }
+  // A tab left open (or a laptop that slept) can hold an expired access token,
+  // which the Edge Function gateway rejects with "Invalid JWT". Refresh it first.
+  if (!session.expires_at || session.expires_at * 1000 < Date.now() + 60_000) {
+    const { data: refreshed, error: refreshErr } = await supabase.auth.refreshSession();
+    if (refreshErr || !refreshed?.session?.access_token) {
+      throw new Error('Your session has expired. Please sign in again.');
+    }
+    session = refreshed.session;
   }
 
   const connectionId = params.connectionId?.trim() || '';
@@ -2207,6 +2216,7 @@ export async function manageChannelConnection(params: {
   }
 
   const { data, error, response } = await supabase.functions.invoke('channel_manage', {
+    headers: { Authorization: `Bearer ${session.access_token}` },
     body: {
       action: params.action,
       connection_id: connectionId,
