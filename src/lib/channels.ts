@@ -33,7 +33,6 @@ export const CHANNELS: Record<string, ChannelMeta> = {
     borderColorClass: 'border-rose-500/30',
     steps: [
       'Sign in with Instagram',
-      'Allow training on your profile',
       'Pick your agent',
       'Go live'
     ],
@@ -48,7 +47,6 @@ export const CHANNELS: Record<string, ChannelMeta> = {
     borderColorClass: 'border-neutral-900/30',
     steps: [
       'Sign in with TikTok',
-      'Allow training on your profile',
       'Pick your agent',
       'Go live'
     ],
@@ -78,7 +76,6 @@ export const CHANNELS: Record<string, ChannelMeta> = {
     borderColorClass: 'border-blue-500/30',
     steps: [
       'Sign in with Facebook',
-      'Allow training on your Page',
       'Pick your agent',
       'Go live'
     ],

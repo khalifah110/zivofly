@@ -70,12 +70,6 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
   const [step, setStep] = useState(0);
   const [accountHandle, setAccountHandle] = useState('');
 
-  const [trainingOptions, setTrainingOptions] = useState({
-    bio: true,
-    posts: true,
-    messages: true,
-  });
-
   // Non-WhatsApp Meta modal state (Instagram & Messenger)
   const [isMetaOAuthModalOpen, setIsMetaOAuthModalOpen] = useState(false);
   const [metaOAuthConnected, setMetaOAuthConnected] = useState(false);
@@ -1131,7 +1125,7 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
               </div>
             )}
 
-            {step === 1 && (
+            {step === 1 && (isMetaWindowStep || isCall) && (
               <div className="space-y-4">
                 <h2 className="text-2xl font-medium tracking-tight text-foreground">
                   {channel.steps[1]}
@@ -1224,38 +1218,6 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
                       </div>
                     )}
                   </div>
-                ) : !isCall ? (
-                  <div className="space-y-3 pt-2">
-                    <p className="text-sm text-muted-foreground leading-relaxed">
-                      Choose what your agent may learn from. The more it knows, the better it
-                      sounds like you.
-                    </p>
-                    {[
-                      { key: 'bio', label: 'Profile and bio' },
-                      { key: 'posts', label: 'Posts and captions' },
-                      { key: 'messages', label: 'Previous conversations' },
-                    ].map((item) => (
-                      <label
-                        key={item.key}
-                        className="flex cursor-pointer items-center gap-3 rounded-xl border border-border p-4 hover:bg-accent/40 transition-colors"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={trainingOptions[item.key as keyof typeof trainingOptions]}
-                          onChange={(e) =>
-                            setTrainingOptions((prev) => ({
-                              ...prev,
-                              [item.key]: e.target.checked,
-                            }))
-                          }
-                          className="size-4 rounded accent-primary"
-                        />
-                        <span className="text-sm text-foreground font-medium">
-                          {item.label}
-                        </span>
-                      </label>
-                    ))}
-                  </div>
                 ) : (
                   <p className="rounded-xl bg-secondary/60 p-4 text-sm text-muted-foreground">
                     We send a one-time verification to {accountHandle || 'your number'} to
@@ -1265,10 +1227,10 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
               </div>
             )}
 
-            {step === 2 && (
+            {channel.steps[step] === 'Pick your agent' && (
               <div className="space-y-5">
                 <h2 className="text-2xl font-medium tracking-tight text-foreground">
-                  {channel.steps[2]}
+                  {channel.steps[step]}
                 </h2>
 
                 {agents.length > 0 ? (
@@ -1308,10 +1270,10 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
               </div>
             )}
 
-            {step === 3 && (
+            {channel.steps[step] === 'Go live' && (
               <div className="space-y-5">
                 <h2 className="text-2xl font-medium tracking-tight text-foreground">
-                  {channel.steps[3]}
+                  {channel.steps[step]}
                 </h2>
                 <p className="text-sm text-muted-foreground leading-relaxed">
                   Ready to go live. Your AI agent will be connected to your account and
