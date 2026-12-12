@@ -27,6 +27,7 @@ import {
 } from '../lib/metaWhatsAppEmbeddedSignup';
 import { connectWhatsAppEmbeddedSignup, updateSupabaseConnection } from '../lib/supabaseService';
 import { beginInstagramLogin, consumeInstagramLoginResult } from '../lib/instagramLogin';
+import { beginMessengerLogin, consumeMessengerLoginResult } from '../lib/messengerLogin';
 
 interface ConnectChannelPageProps {
   channelKey: string;
@@ -57,6 +58,10 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
   const isWhatsApp = channel.key === 'whatsapp';
   const isCall = channel.key === 'call';
   const isInstagramChannel = channel.key === 'instagram';
+  const isMessengerChannel = channel.key === 'messenger';
+  // Channels with a real Meta login (Instagram Business Login / Facebook Page login)
+  const isRealMetaLogin = isInstagramChannel || isMessengerChannel;
+  const metaLoginLabel = isMessengerChannel ? 'Facebook' : 'Instagram';
   const isMeta =
     channel.key === 'instagram' ||
     channel.key === 'messenger' ||
@@ -98,7 +103,7 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
   const activeSignupRef = useRef<ActiveWhatsAppSignupHandle | null>(null);
   const pendingMetaSignupRef = useRef<WhatsAppEmbeddedSignupPayload | null>(null);
 
-  // Real Instagram Business Login state
+  // Real Instagram Business Login / Facebook Page login state (username holds the Page name for Messenger)
   const [instagramConnecting, setInstagramConnecting] = useState(false);
   const [instagramError, setInstagramError] = useState<string | null>(null);
   const [instagramLogin, setInstagramLogin] = useState<{
@@ -122,6 +127,9 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
     pendingMetaSignupRef.current = null;
     activeSignupRef.current?.cancel();
     activeSignupRef.current = null;
+    setInstagramLogin(null);
+    setInstagramError(null);
+    setInstagramConnecting(false);
   }, [channel.key]);
 
   // Keep selectedAgentId in sync with workspace agents
@@ -397,17 +405,40 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
     if (instagramConnecting) return;
     setInstagramConnecting(true);
     setInstagramError(null);
-    // Sends this tab to Instagram; it comes back to this page when done.
-    beginInstagramLogin({ workspaceId, agentId: selectedAgentId || null }).catch((err) => {
-      const message = err instanceof Error ? err.message : 'Could not start Instagram login.';
+    // Sends this tab to Instagram or Facebook; it comes back to this page when done.
+    const begin = isMessengerChannel ? beginMessengerLogin : beginInstagramLogin;
+    begin({ workspaceId, agentId: selectedAgentId || null }).catch((err) => {
+      const message = err instanceof Error ? err.message : `Could not start ${metaLoginLabel} login.`;
       setInstagramError(message);
       toast.error(message);
       setInstagramConnecting(false);
     });
   };
 
-  // Pick up the result when Instagram sends the user back to this page.
+  // Pick up the result when Instagram or Facebook sends the user back to this page.
   useEffect(() => {
+    if (channel.key === 'messenger') {
+      const fb = consumeMessengerLoginResult();
+      if (!fb) return;
+      if (fb.agentId) setSelectedAgentId(fb.agentId);
+      if (fb.status === 'success' && fb.connectionId) {
+        setInstagramLogin({ connectionId: fb.connectionId, username: fb.pageName });
+        if (fb.pageName) setAccountHandle(fb.pageName);
+        toast.success(
+          fb.pageCount > 1
+            ? `Connected ${fb.pageCount} Facebook Pages`
+            : fb.pageName
+            ? `Connected ${fb.pageName}`
+            : 'Facebook Page connected'
+        );
+        void onRefreshConnections?.();
+      } else {
+        const message = fb.message || 'Facebook connection failed.';
+        setInstagramError(message);
+        toast.error(message);
+      }
+      return;
+    }
     if (channel.key !== 'instagram') return;
     const result = consumeInstagramLoginResult();
     if (!result) return;
@@ -445,8 +476,8 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
       return;
     }
 
-    if (channel.key === 'instagram' && step === 0 && !instagramLogin) {
-      toast.error('Please sign in with Instagram first');
+    if (isRealMetaLogin && step === 0 && !instagramLogin) {
+      toast.error(`Please sign in with ${metaLoginLabel} first`);
       return;
     }
     if (step === 0 && !accountHandle.trim()) {
@@ -468,15 +499,15 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
   const handleFinishNonWhatsApp = async () => {
     setIsSubmitting(true);
 
-    // Real Instagram: the connection already exists, so just save the chosen agent and settings.
-    if (channel.key === 'instagram' && instagramLogin) {
+    // Real Instagram / Facebook: the connection already exists, so just save the chosen agent and settings.
+    if (isRealMetaLogin && instagramLogin) {
       try {
         const updated = await updateSupabaseConnection(instagramLogin.connectionId, {
           agent_id: selectedAgentId || null,
           status: 'connected',
           reply_dms: true,
           reply_comments: true,
-          reply_tags: true,
+          reply_tags: isInstagramChannel,
           always_on: true,
         });
         onConnectionCreated(updated);
@@ -965,7 +996,7 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
                   )}
                 </p>
 
-                {isInstagramChannel ? (
+                {isRealMetaLogin ? (
                   !instagramLogin ? (
                     <div className="rounded-xl border border-border bg-secondary/30 p-5 space-y-4">
                       <div className="flex items-center justify-between">
@@ -975,7 +1006,7 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
                           </div>
                           <div>
                             <h3 className="text-sm font-semibold text-foreground">
-                              Instagram Business Login
+                              {isMessengerChannel ? 'Facebook Page Login' : 'Instagram Business Login'}
                             </h3>
                             <p className="text-xs text-muted-foreground">
                               Official authorization window via Meta Platforms
@@ -997,7 +1028,7 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
 
                       <button
                         type="button"
-                        id="instagram-login-btn"
+                        id={isMessengerChannel ? 'messenger-login-btn' : 'instagram-login-btn'}
                         onClick={handleConnectInstagram}
                         disabled={instagramConnecting}
                         className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#0866FF] hover:bg-[#0055D6] py-3 px-4 text-sm font-semibold text-white shadow-sm transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
@@ -1005,11 +1036,11 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
                         {instagramConnecting ? (
                           <>
                             <Loader2 className="size-4 animate-spin" />
-                            <span>Waiting for Instagram…</span>
+                            <span>Waiting for {metaLoginLabel}…</span>
                           </>
                         ) : (
                           <>
-                            <span>Sign in with Instagram</span>
+                            <span>Sign in with {metaLoginLabel}</span>
                             <ExternalLink className="size-4" />
                           </>
                         )}
@@ -1024,10 +1055,10 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
                           </div>
                           <div>
                             <h3 className="text-sm font-semibold text-foreground">
-                              Instagram Account Connected
+                              {isMessengerChannel ? 'Facebook Page Connected' : 'Instagram Account Connected'}
                             </h3>
                             <p className="text-xs text-muted-foreground">
-                              Verified via Instagram Business Login
+                              {isMessengerChannel ? 'Verified via Facebook Page Login' : 'Verified via Instagram Business Login'}
                             </p>
                           </div>
                         </div>
@@ -1039,22 +1070,28 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
 
                       <div className="rounded-lg bg-background/80 border border-emerald-500/20 p-3 space-y-1.5 text-xs">
                         <div className="flex justify-between">
-                          <span className="text-muted-foreground">Verified Handle:</span>
+                          <span className="text-muted-foreground">
+                            {isMessengerChannel ? 'Facebook Page:' : 'Verified Handle:'}
+                          </span>
                           <span className="font-medium text-foreground">
-                            {instagramLogin.username ? `@${instagramLogin.username}` : 'Connected'}
+                            {instagramLogin.username
+                              ? isMessengerChannel
+                                ? instagramLogin.username
+                                : `@${instagramLogin.username}`
+                              : 'Connected'}
                           </span>
                         </div>
                       </div>
 
                       <button
                         type="button"
-                        id="instagram-relogin-btn"
+                        id={isMessengerChannel ? 'messenger-relogin-btn' : 'instagram-relogin-btn'}
                         onClick={handleConnectInstagram}
                         disabled={instagramConnecting}
                         className="w-full flex items-center justify-center gap-2 rounded-xl border border-border bg-background hover:bg-accent py-2 px-3 text-xs font-medium text-foreground transition-colors cursor-pointer"
                       >
                         <RefreshCw className="size-3.5" />
-                        <span>Switch Instagram account</span>
+                        <span>{isMessengerChannel ? 'Switch Facebook Page' : 'Switch Instagram account'}</span>
                       </button>
                     </div>
                   )

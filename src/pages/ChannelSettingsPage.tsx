@@ -42,7 +42,7 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
     timezone: 'America/New_York',
   });
 
-  // Instagram comment automation: "if a comment contains X, reply with Y"
+  // Instagram / Facebook Page comment automation: "if a comment contains X, reply with Y"
   const [commentRules, setCommentRules] = useState<CommentReplyRule[]>([]);
 
   const [saving, setSaving] = useState(false);
@@ -101,6 +101,8 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
   }
 
   const channelMeta = CHANNELS[connection.channel] || CHANNELS.whatsapp;
+  // Keyword comment rules (reply publicly and/or by private message) for Instagram and Facebook Pages
+  const hasCommentRules = connection.channel === 'instagram' || connection.channel === 'messenger';
 
   const handleSave = async () => {
     setSaving(true);
@@ -117,7 +119,7 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
           .filter(Boolean),
       };
 
-      if (connection.channel === 'instagram') {
+      if (hasCommentRules) {
         const cleanRules = commentRules
           .map((r) => ({ ...r, keyword: r.keyword.trim(), reply: r.reply.trim() }))
           .filter((r) => r.keyword);
@@ -165,8 +167,9 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
 
   const isWhatsApp = connection.channel === 'whatsapp';
   const isInstagram = connection.channel === 'instagram';
+  const isMessenger = connection.channel === 'messenger';
   // Channels that support Disconnect / Reconnect / Delete data
-  const canManageConnection = isWhatsApp || isInstagram;
+  const canManageConnection = isWhatsApp || isInstagram || isMessenger;
   const channelName = channelMeta.name;
   const isConnected = connection.status === 'connected';
 
@@ -394,7 +397,7 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
                 />
               </div>
 
-              {form.reply_comments && connection.channel === 'instagram' && (
+              {form.reply_comments && hasCommentRules && (
                 <div className="space-y-3 pt-1">
                   <div>
                     <div className="text-xs font-medium text-foreground">Comment reply rules</div>
@@ -478,7 +481,7 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
                 </div>
               )}
 
-              {form.reply_comments && connection.channel !== 'instagram' && (
+              {form.reply_comments && !hasCommentRules && (
                 <div className="space-y-1.5 pt-1">
                   <label
                     htmlFor="keywords"
@@ -796,7 +799,7 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
                 This cannot be undone. Zivofly will permanently delete:
               </p>
               <ul className="list-disc pl-5 space-y-1.5 leading-relaxed">
-                <li>All conversations and messages from this channel{isInstagram ? ', including comments and comment replies' : ''}.</li>
+                <li>All conversations and messages from this channel{isInstagram || isMessenger ? ', including comments and comment replies' : ''}.</li>
                 <li>AI learning records created from these conversations.</li>
                 <li>Saved access credentials and this channel&apos;s settings.</li>
               </ul>

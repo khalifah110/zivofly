@@ -2044,6 +2044,48 @@ export async function startInstagramBusinessLogin(params: {
 }
 
 /**
+ * Starts the real Facebook Page login for Messenger (Meta app zivoflymg) through the
+ * `messenger-oauth` Supabase Edge Function. Returns the Facebook authorization URL.
+ */
+export async function startMessengerPageLogin(params: {
+  workspaceId?: string | null;
+  agentId?: string | null;
+}): Promise<string> {
+  if (!supabase) throw new Error('Supabase client not configured');
+
+  const isValidUuid = (val?: string | null) =>
+    Boolean(val && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val));
+
+  const { data: sessionData } = await supabase.auth.getSession();
+  const session = sessionData?.session;
+  if (!session?.access_token || !session?.user?.id) {
+    throw new Error('Your session has expired. Please sign in again to connect Facebook.');
+  }
+
+  let workspaceId = params.workspaceId?.trim() || '';
+  if (!isValidUuid(workspaceId)) {
+    const ownerWorkspace = await getOwnerWorkspace(session.user.id);
+    workspaceId = ownerWorkspace?.id || '';
+  }
+  if (!isValidUuid(workspaceId)) {
+    throw new Error('A valid active workspace is required before connecting Facebook.');
+  }
+
+  const { data, error, response } = await supabase.functions.invoke('messenger-oauth', {
+    body: {
+      workspace_id: workspaceId,
+      agent_id: isValidUuid(params.agentId) ? params.agentId : null,
+    },
+  });
+
+  if (error || !data || data.success !== true || typeof data.authorize_url !== 'string') {
+    const message = await extractEdgeFunctionErrorMessage(error, response, data);
+    throw new Error(message);
+  }
+  return data.authorize_url;
+}
+
+/**
  * Disconnects a WhatsApp channel connection by invoking the deployed `whatsapp-disconnect`
  * Supabase Edge Function using the signed-in workspace owner's session.
  *
@@ -2131,7 +2173,7 @@ export type ChannelManageAction = 'disconnect' | 'delete';
 
 /**
  * Calls the `channel_manage` Supabase Edge Function as the signed-in workspace owner.
- * - 'disconnect': disconnects an Instagram channel (removes its saved access credentials).
+ * - 'disconnect': disconnects an Instagram or Messenger channel (removes its saved access credentials).
  * - 'delete': permanently deletes a disconnected channel and all its data
  *   (conversations, messages, comments, AI learning records and credentials).
  */
@@ -3736,7 +3778,7 @@ export async function getSupabaseConversations(userId: string): Promise<Conversa
           comment:
             msgMeta.surface === 'comment' && m.direction === 'inbound'
               ? {
-                  commentId: msgMeta.ig_comment_id || undefined,
+                  commentId: msgMeta.ig_comment_id || msgMeta.fb_comment_id || undefined,
                   postPermalink: msgMeta.post_permalink || undefined,
                   postThumbnailUrl: msgMeta.post_thumbnail_url || undefined,
                 }
@@ -3995,6 +4037,7 @@ export async function sendSupabaseMessage(
  * - WhatsApp conversations: calls the `whatsapp-send` Edge Function, which delivers the
  *   message through Meta and saves it in `messages` (with delivery_status sent/failed).
  * - Instagram conversations: calls the `instagram-send` Edge Function the same way.
+ * - Messenger (Facebook Page) conversations: calls the `messenger-send` Edge Function.
  * - Any other conversation: saves to the database only (same as before).
  * Throws with a readable message when delivery fails.
  */
@@ -4021,13 +4064,15 @@ export async function sendSupabaseHumanReply(
     channel = conn?.channel ?? null;
   }
 
-  if (channel === 'instagram') {
-    const { data, error, response } = await supabase.functions.invoke('instagram-send', {
+  if (channel === 'instagram' || channel === 'messenger') {
+    const fn = channel === 'instagram' ? 'instagram-send' : 'messenger-send';
+    const label = channel === 'instagram' ? 'Instagram' : 'Messenger';
+    const { data, error, response } = await supabase.functions.invoke(fn, {
       body: { conversation_id: conversationId, text },
     });
     if (error || !data || data.success !== true) {
       const message = await extractEdgeFunctionErrorMessage(error, response, data);
-      throw new Error(message || 'Failed to send the Instagram reply. Please try again.');
+      throw new Error(message || `Failed to send the ${label} reply. Please try again.`);
     }
     const m = data.message || {};
     return {

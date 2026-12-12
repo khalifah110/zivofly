@@ -666,7 +666,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
             <div className="surface-card p-6 text-center text-sm text-muted-foreground">
               {viewConversations.length === 0
                 ? activeView === 'comments'
-                  ? 'No comments yet. When someone comments on your Instagram posts and your agent replies, it will appear here.'
+                  ? 'No comments yet. When someone comments on your Instagram or Facebook posts and your agent replies, it will appear here.'
                   : 'No conversations yet. Customer conversations from your connected channels will appear here.'
                 : 'No conversations matching this filter.'}
             </div>
@@ -1022,7 +1022,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                             className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
                           >
                             <ExternalLink className="size-3" />
-                            <span>View on Instagram</span>
+                            <span>View on {activeConv.platform === 'messenger' ? 'Facebook' : 'Instagram'}</span>
                           </a>
                         )}
                       </div>
