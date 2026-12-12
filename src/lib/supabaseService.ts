@@ -3787,15 +3787,26 @@ export async function getSupabaseConversations(userId: string): Promise<Conversa
             ? msgFeedback.created_at
             : msgMeta.feedbackCreatedAt,
           comment:
-            msgMeta.surface === 'comment' && m.direction === 'inbound'
+            (msgMeta.surface === 'comment' || msgMeta.surface === 'mention') && m.direction === 'inbound'
               ? {
-                  commentId: msgMeta.ig_comment_id || msgMeta.fb_comment_id || undefined,
+                  commentId:
+                    msgMeta.surface === 'mention'
+                      ? msgMeta.mention_target_id || msgMeta.ig_comment_id || msgMeta.ig_media_id || undefined
+                      : msgMeta.ig_comment_id || msgMeta.fb_comment_id || undefined,
                   postPermalink: msgMeta.post_permalink || undefined,
                   postThumbnailUrl: msgMeta.post_thumbnail_url || undefined,
+                  isMention: msgMeta.surface === 'mention' || undefined,
+                  mentionKind:
+                    msgMeta.surface === 'mention'
+                      ? msgMeta.mention_kind === 'caption'
+                        ? 'caption'
+                        : 'comment'
+                      : undefined,
+                  hidden: msgMeta.hidden === true || undefined,
                 }
               : undefined,
           replyKind:
-            msgMeta.surface === 'comment' && m.direction === 'outbound'
+            (msgMeta.surface === 'comment' || msgMeta.surface === 'mention') && m.direction === 'outbound'
               ? msgMeta.replied_publicly && msgMeta.sent_as_dm
                 ? 'both'
                 : msgMeta.replied_publicly
@@ -3805,7 +3816,7 @@ export async function getSupabaseConversations(userId: string): Promise<Conversa
                 : undefined
               : undefined,
           replyToCommentId:
-            msgMeta.surface === 'comment' && m.direction === 'outbound'
+            (msgMeta.surface === 'comment' || msgMeta.surface === 'mention') && m.direction === 'outbound'
               ? msgMeta.reply_to_comment_id || msgMeta.ig_comment_id || msgMeta.fb_comment_id || undefined
               : undefined,
           publicReplyDeleted: msgMeta.public_reply_deleted === true || msgMeta.comment_deleted === true,
@@ -4108,7 +4119,7 @@ export async function sendSupabaseHumanReply(
       text: m.content ?? text,
       timestamp: m.created_at || new Date().toISOString(),
       replyKind:
-        meta.surface === 'comment'
+        meta.surface === 'comment' || meta.surface === 'mention'
           ? meta.sent_as_dm
             ? 'dm'
             : meta.replied_publicly
@@ -4116,7 +4127,7 @@ export async function sendSupabaseHumanReply(
             : undefined
           : undefined,
       replyToCommentId:
-        meta.surface === 'comment'
+        meta.surface === 'comment' || meta.surface === 'mention'
           ? meta.reply_to_comment_id || meta.ig_comment_id || meta.fb_comment_id || undefined
           : undefined,
     };
@@ -4184,6 +4195,57 @@ export async function deleteSupabaseCommentReply(
     throw new Error(message || 'Could not delete the reply. Please try again.');
   }
   return Array.isArray(data.related_message_ids) ? data.related_message_ids : [];
+}
+
+/**
+ * Hides (or unhides) a customer's comment on your Instagram post, through the `instagram_send`
+ * Edge Function (action "hide" / "unhide"). Hidden comments are only visible to the commenter.
+ * Throws with a readable message on failure.
+ */
+export async function setSupabaseCommentHidden(
+  conversationId: string,
+  messageId: string,
+  hide: boolean
+): Promise<void> {
+  if (!supabase) throw new Error('Supabase client not configured');
+  const { data, error, response } = await supabase.functions.invoke('instagram_send', {
+    body: { action: hide ? 'hide' : 'unhide', conversation_id: conversationId, message_id: messageId },
+  });
+  if (error || !data || data.success !== true) {
+    const message = await extractEdgeFunctionErrorMessage(error, response, data);
+    throw new Error(message || `Could not ${hide ? 'hide' : 'unhide'} the comment. Please try again.`);
+  }
+}
+
+/** A post where your Instagram account was photo-tagged (read only: Instagram doesn't allow replies there). */
+export interface InstagramTaggedPost {
+  id: string;
+  connection_id: string;
+  account: string;
+  caption: string;
+  media_type: string | null;
+  permalink: string | null;
+  timestamp: string | null;
+  username: string | null;
+  comments_count: number | null;
+  like_count: number | null;
+  thumbnail_url: string | null;
+}
+
+/** Lists posts where your connected Instagram accounts were photo-tagged (`instagram_send` action "list_tags"). */
+export async function listInstagramTaggedPosts(): Promise<{ tags: InstagramTaggedPost[]; warning?: string }> {
+  if (!supabase) throw new Error('Supabase client not configured');
+  const { data, error, response } = await supabase.functions.invoke('instagram_send', {
+    body: { action: 'list_tags' },
+  });
+  if (error || !data || data.success !== true) {
+    const message = await extractEdgeFunctionErrorMessage(error, response, data);
+    throw new Error(message || 'Could not load tagged posts. Please try again.');
+  }
+  return {
+    tags: Array.isArray(data.tags) ? data.tags : [],
+    warning: typeof data.warning === 'string' ? data.warning : undefined,
+  };
 }
 
 // ==========================================

@@ -502,6 +502,12 @@ export interface ChatMessage {
     commentId?: string;
     postPermalink?: string;
     postThumbnailUrl?: string;
+    /** Someone @mentioned the business (on their own post or comment), not a comment on your post */
+    isMention?: boolean;
+    /** Mention in a comment, or in a post caption */
+    mentionKind?: 'comment' | 'caption';
+    /** Hidden on Instagram (only the commenter and their followers still see it) */
+    hidden?: boolean;
   };
   /** How a reply to a comment was delivered */
   replyKind?: 'public' | 'dm' | 'both';
