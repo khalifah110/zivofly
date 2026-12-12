@@ -3758,6 +3758,7 @@ export async function getSupabaseConversations(userId: string): Promise<Conversa
           id: m.id,
           sender: (m.sender_type || 'agent') as 'customer' | 'agent' | 'human',
           text: m.content || '',
+          unsent: msgMeta.unsent === true,
           timestamp: m.created_at || new Date().toISOString(),
           mediaType: m.media_type,
           mediaUrl: m.media_url,

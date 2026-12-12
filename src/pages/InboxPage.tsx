@@ -17,10 +17,11 @@ import {
   ExternalLink,
   Globe,
   Mail,
+  Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { ChannelIcon } from '../components/ChannelIcon';
-import { Conversation, ConversationStatus, PlatformType } from '../types';
+import { ChatMessage, Conversation, ConversationStatus, PlatformType } from '../types';
 import { apiFetch } from '../lib/api';
 import { AgentResponseRating } from '../components/AgentResponseRating';
 import { TakeoverSlider } from '../components/TakeoverSlider';
@@ -30,6 +31,7 @@ import {
   getHiddenConversationsMap,
   hideConversationInInbox,
 } from '../lib/hiddenInboxConversations';
+import { getHiddenMessageIds, hideMessageInInbox } from '../lib/hiddenInboxMessages';
 
 interface InboxPageProps {
   workspaceId?: string | null;
@@ -217,6 +219,48 @@ export const InboxPage: React.FC<InboxPageProps> = ({
       return true;
     });
   }, [viewConversations, activeFilter]);
+
+  const [hiddenMsgIds, setHiddenMsgIds] = useState<Set<string>>(() => getHiddenMessageIds(workspaceId));
+  const [msgPendingDelete, setMsgPendingDelete] = useState<string | null>(null);
+
+  useEffect(() => {
+    setHiddenMsgIds(getHiddenMessageIds(workspaceId));
+  }, [workspaceId]);
+
+  const handleDeleteMessage = (messageId: string) => {
+    if (msgPendingDelete !== messageId) {
+      setMsgPendingDelete(messageId);
+      return;
+    }
+    setHiddenMsgIds(hideMessageInInbox(workspaceId, messageId));
+    setMsgPendingDelete(null);
+    toast.success('Message deleted from Inbox.');
+  };
+
+  const renderMessageText = (m: ChatMessage) =>
+    m.unsent ? (
+      <p className="italic opacity-70">This message was unsent by the customer.</p>
+    ) : (
+      <p className="whitespace-pre-line">{m.text}</p>
+    );
+
+  const renderDeleteButton = (messageId: string) => (
+    <button
+      type="button"
+      onClick={() => handleDeleteMessage(messageId)}
+      onMouseLeave={() => setMsgPendingDelete((cur) => (cur === messageId ? null : cur))}
+      title="Delete message from Inbox"
+      aria-label="Delete message from Inbox"
+      className={`self-center shrink-0 inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-[10px] font-semibold transition-opacity cursor-pointer ${
+        msgPendingDelete === messageId
+          ? 'opacity-100 bg-red-600 text-white'
+          : 'opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-red-600'
+      }`}
+    >
+      <Trash2 className="size-3.5" />
+      {msgPendingDelete === messageId && <span>Delete?</span>}
+    </button>
+  );
 
   const activeConv =
     filteredConversations.find((c) => c.id === selectedConvId) ||
@@ -956,7 +1000,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
 
             {/* Messages Thread */}
             <div className="flex-1 overflow-y-auto p-4 space-y-3.5">
-              {activeConv.messages.map((m) => {
+              {activeConv.messages.filter((m) => !hiddenMsgIds.has(m.id)).map((m) => {
                 const isCustomer = m.sender === 'customer';
                 const isAgent = m.sender === 'agent';
                 const replyTag =
@@ -980,7 +1024,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                 if (isCustomer && activeIsComment) {
                   const c = m.comment;
                   return (
-                    <div key={m.id} className="flex gap-2.5 justify-start">
+                    <div key={m.id} className="group flex gap-2.5 justify-start">
                       <div className="size-7 rounded-full bg-accent flex items-center justify-center shrink-0 mt-0.5">
                         <MessageCircle className="size-3.5 text-muted-foreground" />
                       </div>
@@ -1011,7 +1055,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                             <div className="text-[11px] text-muted-foreground">
                               {activeConv.customerName} commented:
                             </div>
-                            <p className="whitespace-pre-line">{m.text}</p>
+                            {renderMessageText(m)}
                           </div>
                         </div>
                         {c?.postPermalink && (
@@ -1026,6 +1070,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                           </a>
                         )}
                       </div>
+                      {renderDeleteButton(m.id)}
                     </div>
                   );
                 }
@@ -1033,8 +1078,9 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                 return (
                   <div
                     key={m.id}
-                    className={`flex gap-2.5 ${isCustomer ? 'justify-start' : 'justify-end'}`}
+                    className={`group flex gap-2.5 ${isCustomer ? 'justify-start' : 'justify-end'}`}
                   >
+                    {!isCustomer && renderDeleteButton(m.id)}
                     {isCustomer && (
                       <div className="size-7 rounded-full bg-accent flex items-center justify-center shrink-0 mt-0.5">
                         <UserIcon className="size-3.5 text-muted-foreground" />
@@ -1066,7 +1112,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                               })}
                             </span>
                           </div>
-                          <p className="whitespace-pre-line">{m.text}</p>
+                          {renderMessageText(m)}
                           {replyTag}
                         </div>
                       </AgentResponseRating>
@@ -1092,10 +1138,12 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                             })}
                           </span>
                         </div>
-                        <p className="whitespace-pre-line">{m.text}</p>
+                        {renderMessageText(m)}
                         {replyTag}
                       </div>
                     )}
+
+                    {isCustomer && renderDeleteButton(m.id)}
 
                     {!isCustomer && (
                       <div

@@ -495,6 +495,8 @@ export interface ChatMessage {
   feedbackTags?: string[];
   feedbackId?: string;
   feedbackCreatedAt?: string;
+  /** The customer unsent (deleted) this message on Instagram/Messenger */
+  unsent?: boolean;
   /** Instagram comment details (customer comment on a post) */
   comment?: {
     commentId?: string;

@@ -1026,6 +1026,12 @@ export const ConnectChannelPage: React.FC<ConnectChannelPageProps> = ({
                         </div>
                       )}
 
+                      <p className="text-xs text-muted-foreground leading-relaxed">
+                        In the Meta window, pick the {isMessengerChannel ? 'Facebook Pages' : 'Instagram professional accounts'} you
+                        want Zivofly to manage and allow every permission shown. Zivofly can only read and reply to messages
+                        and comments for the accounts you explicitly grant here.
+                      </p>
+
                       <button
                         type="button"
                         id={isMessengerChannel ? 'messenger-login-btn' : 'instagram-login-btn'}
