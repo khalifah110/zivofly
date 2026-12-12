@@ -7,7 +7,6 @@ import {
   PhoneCall,
   AlertTriangle,
   UserCheck,
-  CheckCircle2,
   RotateCcw,
   MoreVertical,
   EyeOff,
@@ -181,7 +180,6 @@ export const InboxPage: React.FC<InboxPageProps> = ({
     displayConversations[0]?.id || ''
   );
   const [messageText, setMessageText] = useState('');
-  const [sendAsRole, setSendAsRole] = useState<'customer' | 'human'>('customer');
   // Comments: a human reply goes either publicly under the comment or as a private DM (one at a time)
   const [commentReplyMode, setCommentReplyMode] = useState<'public' | 'dm'>('public');
   const [sending, setSending] = useState(false);
@@ -368,10 +366,6 @@ export const InboxPage: React.FC<InboxPageProps> = ({
     // Update frontend state immediately
     applyConversationUpdate(optimisticConv);
 
-    if (nextStatus === 'human_takeover') {
-      setSendAsRole('human');
-    }
-
     try {
       const res = await apiFetch(`/api/conversations/${activeConv.id}/takeover`, {
         method: 'POST',
@@ -480,16 +474,14 @@ export const InboxPage: React.FC<InboxPageProps> = ({
     setSending(true);
 
     const nowIso = new Date().toISOString();
-    const effectiveSender: 'customer' | 'human' = sendAsRole;
+    // Inbox replies always go out as the business's human staff
+    const effectiveSender = 'human' as const;
     const newMsg = {
       id: `msg_${Date.now()}`,
       sender: effectiveSender,
       text: content,
       timestamp: nowIso,
     };
-
-    // Only allow automatic AI replies when conversation is in 'agent_active' (AI Handling)
-    const isAiHandling = activeConv.status === 'agent_active';
 
     try {
       const res = await apiFetch(`/api/conversations/${activeConv.id}/messages`, {
@@ -540,27 +532,12 @@ export const InboxPage: React.FC<InboxPageProps> = ({
     }
 
     const nextMessages = [...activeConv.messages, newMsg];
-    let lastText = content;
-    let lastTime = nowIso;
-
-    if (sendAsRole === 'customer' && isAiHandling) {
-      const aiReplyTime = new Date(Date.now() + 400).toISOString();
-      const aiReplyText = `Thank you for reaching out, ${activeConv.customerName}! I have logged your message and am assisting you right away.`;
-      nextMessages.push({
-        id: `msg_${Date.now() + 1}`,
-        sender: 'agent',
-        text: aiReplyText,
-        timestamp: aiReplyTime,
-      });
-      lastText = aiReplyText;
-      lastTime = aiReplyTime;
-    }
 
     applyConversationUpdate({
       ...activeConv,
       messages: nextMessages,
-      lastMessageText: lastText,
-      lastMessageTime: lastTime,
+      lastMessageText: content,
+      lastMessageTime: nowIso,
     });
     setSending(false);
   };
@@ -892,32 +869,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                   </div>
                 ) : (
                   <>
-                    {activeConv.status === 'agent_active' && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleStatusChange(
-                            'human_needed',
-                            'Customer inquiry flagged for human assistance.'
-                          )
-                        }
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-orange-500/30 bg-orange-500/10 hover:bg-orange-500/20 px-3 py-1.5 text-xs font-semibold text-orange-700 dark:text-orange-300 transition-colors cursor-pointer"
-                      >
-                        <AlertTriangle className="size-3.5" />
-                        <span>Flag Human Needed</span>
-                      </button>
-                    )}
-
-                    {activeConv.status !== 'resolved' ? (
-                      <button
-                        type="button"
-                        onClick={() => handleStatusChange('resolved')}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background hover:bg-accent px-3 py-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-                      >
-                        <CheckCircle2 className="size-3.5" />
-                        <span>Mark Resolved</span>
-                      </button>
-                    ) : (
+                    {activeConv.status === 'resolved' && (
                       <button
                         type="button"
                         onClick={() => handleStatusChange('agent_active')}
@@ -1171,12 +1123,6 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                   </div>
                 );
               })}
-              {sending && sendAsRole === 'customer' && activeConv.status === 'agent_active' && (
-                <div className="flex items-center gap-2 text-xs text-muted-foreground pl-10">
-                  <span className="size-1.5 rounded-full bg-primary animate-ping" />
-                  <span>Agent is typing a reply…</span>
-                </div>
-              )}
             </div>
 
             {/* Composer Bar */}
@@ -1197,35 +1143,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                 onSubmit={handleSendMessage}
                 className="border-t border-border p-3 bg-background"
               >
-                <div className="flex items-center justify-between gap-2 mb-2 px-1">
-                  <span className="text-[11px] text-muted-foreground">Send as:</span>
-                  <div className="flex rounded-md border border-border p-0.5 bg-secondary/30">
-                    <button
-                      type="button"
-                      onClick={() => setSendAsRole('customer')}
-                      className={`px-2 py-0.5 text-[11px] rounded transition-colors cursor-pointer ${
-                        sendAsRole === 'customer'
-                          ? 'bg-background font-medium text-foreground shadow-xs'
-                          : 'text-muted-foreground'
-                      }`}
-                    >
-                      Customer
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSendAsRole('human')}
-                      className={`px-2 py-0.5 text-[11px] rounded transition-colors cursor-pointer ${
-                        sendAsRole === 'human'
-                          ? 'bg-background font-medium text-foreground shadow-xs'
-                          : 'text-muted-foreground'
-                      }`}
-                    >
-                      Staff / Human
-                    </button>
-                  </div>
-                </div>
-
-                {activeIsComment && sendAsRole === 'human' && (
+                {activeIsComment && (
                   <div className="flex items-center justify-between gap-2 mb-2 px-1">
                     <span className="text-[11px] text-muted-foreground">Reply as:</span>
                     <div className="flex rounded-md border border-border p-0.5 bg-secondary/30">
@@ -1256,7 +1174,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                     </div>
                   </div>
                 )}
-                {activeIsComment && sendAsRole === 'human' && commentReplyMode === 'dm' && (
+                {activeIsComment && commentReplyMode === 'dm' && (
                   <p className="mb-2 px-1 text-[11px] text-muted-foreground">
                     Sends a private message to the commenter. Meta allows only one private DM per comment, within 7 days of the comment.
                   </p>
@@ -1268,15 +1186,11 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                     value={messageText}
                     onChange={(e) => setMessageText(e.target.value)}
                     placeholder={
-                      sendAsRole === 'customer'
-                        ? activeConv.status === 'agent_active'
-                          ? 'Type customer message (agent will reply)...'
-                          : 'Type customer message (AI replies paused for this conversation)...'
-                        : activeIsComment
+                      activeIsComment
                         ? commentReplyMode === 'dm'
                           ? 'Type a private DM to the person who commented...'
                           : 'Type a public reply to their latest comment...'
-                        : 'Type human staff reply (agent remains silent)...'
+                        : 'Type your reply...'
                     }
                     className="flex-1 rounded-lg border border-border bg-background px-3.5 py-2 text-sm text-foreground focus:border-primary focus:outline-none"
                   />
