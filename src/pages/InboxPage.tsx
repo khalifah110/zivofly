@@ -695,7 +695,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
             <div className="surface-card p-6 text-center text-sm text-muted-foreground">
               {viewConversations.length === 0
                 ? activeView === 'comments'
-                  ? 'No comments yet. When someone comments on your Instagram or Facebook posts and your agent replies, it will appear here.'
+                  ? 'No comments yet. When someone comments on your Instagram or Facebook posts, it will appear here. Comments with your keywords get an automatic reply; you can answer the rest yourself.'
                   : 'No conversations yet. Customer conversations from your connected channels will appear here.'
                 : 'No conversations matching this filter.'}
             </div>
