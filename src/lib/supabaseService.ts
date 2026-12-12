@@ -3808,7 +3808,7 @@ export async function getSupabaseConversations(userId: string): Promise<Conversa
             msgMeta.surface === 'comment' && m.direction === 'outbound'
               ? msgMeta.reply_to_comment_id || msgMeta.ig_comment_id || msgMeta.fb_comment_id || undefined
               : undefined,
-          publicReplyDeleted: msgMeta.public_reply_deleted === true,
+          publicReplyDeleted: msgMeta.public_reply_deleted === true || msgMeta.comment_deleted === true,
         };
       });
 

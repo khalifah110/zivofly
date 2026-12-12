@@ -507,7 +507,7 @@ export interface ChatMessage {
   replyKind?: 'public' | 'dm' | 'both';
   /** The comment this reply answers (comment conversations) */
   replyToCommentId?: string;
-  /** The public reply was deleted from Instagram/Facebook */
+  /** Deleted from Instagram/Facebook (a public reply, or the customer's comment) */
   publicReplyDeleted?: boolean;
 }
 

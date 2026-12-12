@@ -240,7 +240,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
     }
     setHiddenMsgIds(hideMessageInInbox(workspaceId, messageId));
     setMsgPendingDelete(null);
-    toast.success('Message deleted from Inbox.');
+    toast.success(`Removed from Inbox (still on ${platformLabel}).`);
   };
 
   const renderMessageText = (m: ChatMessage) =>
@@ -250,23 +250,58 @@ export const InboxPage: React.FC<InboxPageProps> = ({
       <p className="whitespace-pre-line">{m.text}</p>
     );
 
-  const renderDeleteButton = (messageId: string) => (
-    <button
-      type="button"
-      onClick={() => handleDeleteMessage(messageId)}
-      onMouseLeave={() => setMsgPendingDelete((cur) => (cur === messageId ? null : cur))}
-      title="Delete message from Inbox"
-      aria-label="Delete message from Inbox"
-      className={`self-center shrink-0 inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-[10px] font-semibold transition-opacity cursor-pointer ${
-        msgPendingDelete === messageId
-          ? 'opacity-100 bg-red-600 text-white'
-          : 'opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-red-600'
-      }`}
-    >
-      <Trash2 className="size-3.5" />
-      {msgPendingDelete === messageId && <span>Delete?</span>}
-    </button>
-  );
+  // On comments: the customer's comment and public replies (staff or AI) are deleted on Instagram/Facebook.
+  // Everything else (DMs, already-deleted comments) can only be removed from the Inbox view.
+  const canDeleteOnPlatform = (m: ChatMessage) =>
+    activeIsComment &&
+    !m.publicReplyDeleted &&
+    !m.unsent &&
+    ((m.sender === 'customer' && !!m.comment?.commentId) ||
+      (m.sender !== 'customer' && (m.replyKind === 'public' || m.replyKind === 'both')));
+
+  const renderDeleteButton = (m: ChatMessage) => {
+    const messageId = m.id;
+    if (canDeleteOnPlatform(m)) {
+      const pending = replyPendingPlatformDelete === messageId;
+      const busy = deletingReplyId === messageId;
+      const what = m.sender === 'customer' ? 'comment' : 'reply';
+      return (
+        <button
+          type="button"
+          onClick={() => handleDeletePublicReply(messageId)}
+          onMouseLeave={() => setReplyPendingPlatformDelete((cur) => (cur === messageId ? null : cur))}
+          disabled={busy}
+          title={`Delete this ${what} from ${platformLabel}`}
+          aria-label={`Delete this ${what} from ${platformLabel}`}
+          className={`self-center shrink-0 inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-[10px] font-semibold transition-opacity cursor-pointer disabled:opacity-60 ${
+            pending || busy
+              ? 'opacity-100 bg-red-600 text-white'
+              : 'opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-red-600'
+          }`}
+        >
+          <Trash2 className="size-3.5" />
+          {busy ? <span>Deleting...</span> : pending && <span>Delete from {platformLabel}?</span>}
+        </button>
+      );
+    }
+    return (
+      <button
+        type="button"
+        onClick={() => handleDeleteMessage(messageId)}
+        onMouseLeave={() => setMsgPendingDelete((cur) => (cur === messageId ? null : cur))}
+        title={`Remove from Inbox only (it stays on ${platformLabel})`}
+        aria-label="Remove message from Inbox"
+        className={`self-center shrink-0 inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-[10px] font-semibold transition-opacity cursor-pointer ${
+          msgPendingDelete === messageId
+            ? 'opacity-100 bg-red-600 text-white'
+            : 'opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-red-600'
+        }`}
+      >
+        <Trash2 className="size-3.5" />
+        {msgPendingDelete === messageId && <span>Remove from Inbox?</span>}
+      </button>
+    );
+  };
 
   const activeConv =
     filteredConversations.find((c) => c.id === selectedConvId) ||
@@ -309,9 +344,9 @@ export const InboxPage: React.FC<InboxPageProps> = ({
           m.id === messageId ? { ...m, publicReplyDeleted: true } : m
         ),
       });
-      toast.success(`Reply deleted from ${platformLabel}.`);
+      toast.success(`Deleted from ${platformLabel}.`);
     } catch (err: any) {
-      toast.error(err?.message || 'Could not delete the reply. Please try again.');
+      toast.error(err?.message || 'Could not delete it. Please try again.');
     } finally {
       setDeletingReplyId(null);
       setReplyPendingPlatformDelete(null);
@@ -1030,31 +1065,6 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                           <span>Public reply deleted from {platformLabel}</span>
                         </span>
                       )}
-                      {(m.replyKind === 'public' || m.replyKind === 'both') && !m.publicReplyDeleted && (
-                        <button
-                          type="button"
-                          onClick={() => handleDeletePublicReply(m.id)}
-                          onMouseLeave={() =>
-                            setReplyPendingPlatformDelete((cur) => (cur === m.id ? null : cur))
-                          }
-                          disabled={deletingReplyId === m.id}
-                          title={`Delete this public reply from ${platformLabel}`}
-                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold transition-colors cursor-pointer disabled:opacity-60 ${
-                            replyPendingPlatformDelete === m.id
-                              ? 'bg-red-600 text-white'
-                              : 'bg-white/20 hover:bg-white/30'
-                          }`}
-                        >
-                          <Trash2 className="size-3" />
-                          <span>
-                            {deletingReplyId === m.id
-                              ? 'Deleting...'
-                              : replyPendingPlatformDelete === m.id
-                              ? `Delete from ${platformLabel}?`
-                              : `Delete from ${platformLabel}`}
-                          </span>
-                        </button>
-                      )}
                     </div>
                   ) : null;
                 const replyRef =
@@ -1102,11 +1112,17 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                             <div className="text-[11px] text-muted-foreground">
                               {activeConv.customerName} commented:
                             </div>
+                            {m.publicReplyDeleted && (
+                              <div className="mb-1 inline-flex items-center gap-1 rounded-full bg-background px-2 py-0.5 text-[10px] font-semibold text-muted-foreground border border-border">
+                                <Trash2 className="size-3" />
+                                <span>Deleted from {platformLabel}</span>
+                              </div>
+                            )}
                             {renderMessageText(m)}
                           </div>
                         </div>
                         <div className="mt-2 flex flex-wrap items-center gap-3">
-                          {c?.commentId && !m.unsent && (
+                          {c?.commentId && !m.unsent && !m.publicReplyDeleted && (
                             <button
                               type="button"
                               onClick={() => setReplyTarget({ commentId: c.commentId!, text: m.text })}
@@ -1131,7 +1147,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                           )}
                         </div>
                       </div>
-                      {renderDeleteButton(m.id)}
+                      {renderDeleteButton(m)}
                     </div>
                   );
                 }
@@ -1141,7 +1157,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                     key={m.id}
                     className={`group flex gap-2.5 ${isCustomer ? 'justify-start' : 'justify-end'}`}
                   >
-                    {!isCustomer && renderDeleteButton(m.id)}
+                    {!isCustomer && renderDeleteButton(m)}
                     {isCustomer && (
                       <div className="size-7 rounded-full bg-accent flex items-center justify-center shrink-0 mt-0.5">
                         <UserIcon className="size-3.5 text-muted-foreground" />
@@ -1206,7 +1222,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                       </div>
                     )}
 
-                    {isCustomer && renderDeleteButton(m.id)}
+                    {isCustomer && renderDeleteButton(m)}
 
                     {!isCustomer && (
                       <div
