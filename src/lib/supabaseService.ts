@@ -3817,13 +3817,18 @@ export async function getSupabaseConversations(userId: string): Promise<Conversa
       });
 
     const latestMsg = sortedMessages[sortedMessages.length - 1];
+    // The database keeps AI/human handling in handoff_status + handling_mode (the webhooks read these);
+    // conversations.status only allows open/closed/archived.
     const resolvedStatus: Conversation['status'] =
-      row.status === 'human_takeover' ||
-      row.status === 'human_needed' ||
-      row.status === 'resolved' ||
-      row.status === 'agent_active'
-        ? row.status
-        : 'agent_active';
+      row.handoff_status === 'human_handling' || (row.handling_mode === 'human' && row.handoff_status !== 'needs_human' && row.handoff_status !== 'resolved')
+        ? 'human_takeover'
+        : row.handoff_status === 'needs_human'
+          ? 'human_needed'
+          : row.handoff_status === 'resolved'
+            ? 'resolved'
+            : row.status === 'human_takeover' || row.status === 'human_needed' || row.status === 'resolved'
+              ? row.status
+              : 'agent_active';
 
     const candidateTimes = [
       row.last_message_at,
@@ -7491,7 +7496,16 @@ export async function updateSupabaseConversationStatus(
   const { error } = await supabase
     .from('conversations')
     .update({
-      status,
+      // Map the app's status onto the columns the webhooks check before the AI replies
+      handling_mode: status === 'agent_active' ? 'ai' : 'human',
+      handoff_status:
+        status === 'human_takeover'
+          ? 'human_handling'
+          : status === 'human_needed'
+            ? 'needs_human'
+            : status === 'resolved'
+              ? 'resolved'
+              : 'ai_handling',
       metadata: nextMeta,
       updated_at: now,
     })
