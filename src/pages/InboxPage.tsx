@@ -18,10 +18,7 @@ import {
   Mail,
   Trash2,
   Reply,
-  AtSign,
   Eye,
-  Tag,
-  RefreshCw,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { ChannelIcon } from '../components/ChannelIcon';
@@ -30,8 +27,6 @@ import { apiFetch } from '../lib/api';
 import {
   deleteSupabaseCommentReply,
   setSupabaseCommentHidden,
-  listInstagramTaggedPosts,
-  InstagramTaggedPost,
 } from '../lib/supabaseService';
 import { AgentResponseRating } from '../components/AgentResponseRating';
 import { TakeoverSlider } from '../components/TakeoverSlider';
@@ -51,12 +46,9 @@ interface InboxPageProps {
 }
 
 type InboxFilterType = 'all' | 'unread' | 'human_needed' | 'human_handling';
-type InboxViewType = 'chats' | 'comments' | 'tagged';
+type InboxViewType = 'chats' | 'comments';
 
-// Comments tab: comments on your posts ('comment') and @mentions of your account ('tag')
-const isCommentConversation = (conv?: Conversation | null) =>
-  conv?.surface === 'comment' || conv?.surface === 'tag';
-const isMentionConversation = (conv?: Conversation | null) => conv?.surface === 'tag';
+const isCommentConversation = (conv?: Conversation | null) => conv?.surface === 'comment';
 
 const FRONTEND_CONVERSATION_STATUS_STORAGE_KEY = 'zivofly_inbox_conv_status_overrides_v1';
 
@@ -203,30 +195,6 @@ export const InboxPage: React.FC<InboxPageProps> = ({
   const [sending, setSending] = useState(false);
   // Comments: hide / unhide a customer's comment on Instagram
   const [hidingCommentId, setHidingCommentId] = useState<string | null>(null);
-  // Tagged: posts where your Instagram account was photo-tagged (loaded when the tab opens)
-  const [taggedPosts, setTaggedPosts] = useState<InstagramTaggedPost[] | null>(null);
-  const [taggedLoading, setTaggedLoading] = useState(false);
-  const [taggedError, setTaggedError] = useState<string | null>(null);
-
-  const loadTaggedPosts = async () => {
-    setTaggedLoading(true);
-    setTaggedError(null);
-    try {
-      const { tags, warning } = await listInstagramTaggedPosts();
-      setTaggedPosts(tags);
-      if (warning) setTaggedError(warning);
-    } catch (err: any) {
-      setTaggedError(err?.message || 'Could not load tagged posts.');
-      setTaggedPosts((cur) => cur ?? []);
-    } finally {
-      setTaggedLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    if (activeView === 'tagged' && taggedPosts === null && !taggedLoading) loadTaggedPosts();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeView]);
 
   // Chats (DMs, calls) and Comments (replies to comments on posts) are shown separately
   const chatConversations = useMemo(
@@ -238,7 +206,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
     [displayConversations]
   );
   const viewConversations =
-    activeView === 'comments' ? commentConversations : activeView === 'chats' ? chatConversations : [];
+    activeView === 'comments' ? commentConversations : chatConversations;
 
   // Live filter counts
   const unreadCount = useMemo(
@@ -294,8 +262,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
     activeIsComment &&
     !m.publicReplyDeleted &&
     !m.unsent &&
-    // A mention is on someone else's post: Instagram only lets you delete your own replies there
-    ((m.sender === 'customer' && !!m.comment?.commentId && !m.comment?.isMention) ||
+    ((m.sender === 'customer' && !!m.comment?.commentId) ||
       (m.sender !== 'customer' && (m.replyKind === 'public' || m.replyKind === 'both')));
 
   const renderDeleteButton = (m: ChatMessage) => {
@@ -352,7 +319,6 @@ export const InboxPage: React.FC<InboxPageProps> = ({
     filteredConversations[0] ||
     viewConversations[0];
   const activeIsComment = isCommentConversation(activeConv);
-  const activeIsMention = isMentionConversation(activeConv);
 
   // Every comment conversation starts on Public reply
   useEffect(() => {
@@ -728,7 +694,6 @@ export const InboxPage: React.FC<InboxPageProps> = ({
           [
             { id: 'chats', label: 'Chats', Icon: MessagesSquare, count: chatConversations.length },
             { id: 'comments', label: 'Comments', Icon: MessageCircle, count: commentConversations.length },
-            { id: 'tagged', label: 'Tagged', Icon: Tag, count: taggedPosts ? taggedPosts.length : null },
           ] as const
         ).map(({ id, label, Icon, count }) => (
           <button
@@ -746,103 +711,17 @@ export const InboxPage: React.FC<InboxPageProps> = ({
           >
             <Icon className="size-3.5" />
             <span>{label}</span>
-            {count !== null && (
-              <span
-                className={`rounded-full px-1.5 py-0.2 text-[10px] font-mono ${
-                  activeView === id ? 'bg-primary/15 text-primary' : 'bg-muted text-muted-foreground'
-                }`}
-              >
-                {count}
-              </span>
-            )}
+            <span
+              className={`rounded-full px-1.5 py-0.2 text-[10px] font-mono ${
+                activeView === id ? 'bg-primary/15 text-primary' : 'bg-muted text-muted-foreground'
+              }`}
+            >
+              {count}
+            </span>
           </button>
         ))}
       </div>
 
-      {activeView === 'tagged' ? (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-muted-foreground max-w-2xl">
-              Posts where people tagged your Instagram account in the photo. Instagram lets apps show these but not comment on them, so open the post to respond. @mentions in captions and comments show in the Comments tab, where you can reply.
-            </p>
-            <button
-              type="button"
-              onClick={loadTaggedPosts}
-              disabled={taggedLoading}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-3.5 py-2 text-xs font-semibold text-foreground hover:bg-accent transition-colors cursor-pointer disabled:opacity-60"
-            >
-              <RefreshCw className={`size-3.5 ${taggedLoading ? 'animate-spin' : ''}`} />
-              <span>{taggedLoading ? 'Loading...' : 'Refresh'}</span>
-            </button>
-          </div>
-          {taggedError && (
-            <div className="flex items-start gap-1.5 rounded-lg border border-orange-500/30 bg-orange-500/10 px-3 py-2 text-xs text-orange-800 dark:text-orange-200">
-              <AlertTriangle className="size-3.5 text-orange-600 dark:text-orange-400 shrink-0 mt-0.5" />
-              <span>{taggedError}</span>
-            </div>
-          )}
-          {taggedPosts && taggedPosts.length === 0 && !taggedLoading ? (
-            <div className="surface-card p-6 text-center text-sm text-muted-foreground">
-              No tagged posts yet. When a public Instagram account tags you in a photo or video, it will appear here.
-            </div>
-          ) : (
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-              {(taggedPosts || []).map((t) => (
-                <div key={`${t.connection_id}:${t.id}`} className="surface-card overflow-hidden flex flex-col">
-                  {t.thumbnail_url ? (
-                    <img
-                      src={t.thumbnail_url}
-                      alt="Tagged post"
-                      className="w-full aspect-square object-cover border-b border-border"
-                      onError={(e) => {
-                        (e.currentTarget as HTMLImageElement).style.display = 'none';
-                      }}
-                    />
-                  ) : (
-                    <div className="w-full aspect-square bg-secondary/40 border-b border-border flex items-center justify-center">
-                      <Tag className="size-6 text-muted-foreground" />
-                    </div>
-                  )}
-                  <div className="p-3.5 space-y-2 flex-1 flex flex-col">
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-semibold text-foreground truncate">
-                        {t.username ? `@${t.username}` : 'Instagram user'}
-                      </span>
-                      {t.timestamp && (
-                        <span className="text-[10px] font-mono text-muted-foreground shrink-0">
-                          {new Date(t.timestamp).toLocaleDateString()}
-                        </span>
-                      )}
-                    </div>
-                    <div className="inline-flex w-fit items-center gap-1 rounded-full border border-border bg-secondary/40 px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
-                      <Tag className="size-3" />
-                      <span>Tagged {t.account ? t.account : 'you'}</span>
-                    </div>
-                    {t.caption && <p className="text-xs text-muted-foreground line-clamp-3">{t.caption}</p>}
-                    <div className="mt-auto flex items-center justify-between gap-2 pt-1 text-[11px] text-muted-foreground">
-                      <span>
-                        {t.like_count ?? 0} likes • {t.comments_count ?? 0} comments
-                      </span>
-                      {t.permalink && (
-                        <a
-                          href={t.permalink}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
-                        >
-                          <ExternalLink className="size-3" />
-                          <span>Open on Instagram</span>
-                        </a>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      ) : (
-      <>
       {/* Inbox Status Filters Bar */}
       <div className="flex flex-wrap items-center gap-2 border-b border-border pb-4">
         <button
@@ -948,7 +827,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
             <div className="surface-card p-6 text-center text-sm text-muted-foreground">
               {viewConversations.length === 0
                 ? activeView === 'comments'
-                  ? 'No comments yet. When someone comments on your Instagram or Facebook posts, or @mentions your Instagram account, it will appear here. Comments with your keywords get an automatic reply; you can answer the rest yourself.'
+                  ? 'No comments yet. When someone comments on your Instagram or Facebook posts, it will appear here. Comments with your keywords get an automatic reply; you can answer the rest yourself.'
                   : 'No conversations yet. Customer conversations from your connected channels will appear here.'
                 : 'No conversations matching this filter.'}
             </div>
@@ -1065,8 +944,8 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                   {/* Comment label (comments on posts, not chats) */}
                   {isCommentConversation(conv) && (
                     <div className="mt-2 inline-flex items-center gap-1 rounded-full border border-border bg-secondary/40 px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
-                      {isMentionConversation(conv) ? <AtSign className="size-3" /> : <MessageCircle className="size-3" />}
-                      <span>{isMentionConversation(conv) ? 'Mention' : 'Comment on your post'}</span>
+                      <MessageCircle className="size-3" />
+                      <span>Comment on your post</span>
                     </div>
                   )}
 
@@ -1108,7 +987,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                   </div>
                   <div className="text-xs text-muted-foreground mt-0.5">
                     {activeConv.customerHandle} • {activeConv.platform}
-                    {activeIsComment && (activeIsMention ? ' • Mentioned your account' : ' • Comments on your posts')}
+                    {activeIsComment && ' • Comments on your posts'}
                   </div>
                 </div>
               </div>
@@ -1263,14 +1142,8 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                       </div>
                       <div className="max-w-[78%] rounded-2xl rounded-tl-none border border-border bg-secondary/60 p-3 text-sm leading-relaxed text-foreground">
                         <div className="flex items-center gap-1.5 mb-2 text-[10px] font-semibold text-muted-foreground">
-                          {c?.isMention ? <AtSign className="size-3" /> : <MessageCircle className="size-3" />}
-                          <span>
-                            {c?.isMention
-                              ? c.mentionKind === 'caption'
-                                ? 'Mentioned you in their post'
-                                : 'Mentioned you in a comment'
-                              : 'Comment on your post'}
-                          </span>
+                          <MessageCircle className="size-3" />
+                          <span>Comment on your post</span>
                           <span>•</span>
                           <span className="font-normal">
                             {new Date(m.timestamp).toLocaleTimeString([], {
@@ -1292,7 +1165,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                           )}
                           <div className="min-w-0">
                             <div className="text-[11px] text-muted-foreground">
-                              {activeConv.customerName} {c?.isMention && c.mentionKind === 'caption' ? 'wrote:' : 'commented:'}
+                              {activeConv.customerName} commented:
                             </div>
                             {c?.hidden && !m.publicReplyDeleted && (
                               <div className="mb-1 inline-flex items-center gap-1 rounded-full bg-background px-2 py-0.5 text-[10px] font-semibold text-muted-foreground border border-border">
@@ -1323,7 +1196,6 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                             </button>
                           )}
                           {c?.commentId &&
-                            !c.isMention &&
                             activeConv.platform === 'instagram' &&
                             !m.unsent &&
                             !m.publicReplyDeleted && (
@@ -1477,7 +1349,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                     <div className="min-w-0 text-[11px]">
                       <div className="flex items-center gap-1 font-semibold text-foreground">
                         <Reply className="size-3" />
-                        <span>Replying to {activeConv.customerName}'s {activeIsMention ? 'mention' : 'comment'}</span>
+                        <span>Replying to {activeConv.customerName}'s comment</span>
                       </div>
                       <p className="text-muted-foreground line-clamp-2">{replyTarget.text}</p>
                     </div>
@@ -1491,12 +1363,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                     </button>
                   </div>
                 )}
-                {activeIsMention && (
-                  <p className="mb-2 px-1 text-[11px] text-muted-foreground">
-                    Your reply is posted publicly on their post. Instagram doesn't allow private DMs for mentions.
-                  </p>
-                )}
-                {activeIsComment && !activeIsMention && (
+                {activeIsComment && (
                   <div className="flex items-center justify-between gap-2 mb-2 px-1">
                     <span className="text-[11px] text-muted-foreground">Reply as:</span>
                     <div className="flex rounded-md border border-border p-0.5 bg-secondary/30">
@@ -1542,10 +1409,6 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                       activeIsComment
                         ? commentReplyMode === 'dm'
                           ? 'Type a private DM to the person who commented...'
-                          : activeIsMention
-                          ? replyTarget
-                            ? 'Type a public reply to this mention...'
-                            : 'Type a public reply to their latest mention...'
                           : replyTarget
                           ? 'Type a public reply to this comment...'
                           : 'Type a public reply to their latest comment...'
@@ -1572,8 +1435,6 @@ export const InboxPage: React.FC<InboxPageProps> = ({
           </div>
         )}
       </div>
-      </>
-      )}
 
       {/* Remove from Inbox Confirmation Dialog */}
       {convPendingRemoval && (

@@ -502,10 +502,6 @@ export interface ChatMessage {
     commentId?: string;
     postPermalink?: string;
     postThumbnailUrl?: string;
-    /** Someone @mentioned the business (on their own post or comment), not a comment on your post */
-    isMention?: boolean;
-    /** Mention in a comment, or in a post caption */
-    mentionKind?: 'comment' | 'caption';
     /** Hidden on Instagram (only the commenter and their followers still see it) */
     hidden?: boolean;
   };
@@ -555,13 +551,6 @@ export interface CommentReplyRule {
   reply_publicly: boolean;
 }
 
-/** Instagram @mention rule: when the account `handle` @mentions you, post `reply` publicly. */
-export interface MentionReplyRule {
-  /** Instagram username of the account that mentions you, without the @ */
-  handle: string;
-  reply: string;
-}
-
 export interface ChannelConnection {
   id: string;
   user_id: string;
@@ -579,8 +568,6 @@ export interface ChannelConnection {
   reply_tags: boolean;
   comment_keywords: string[];
   comment_rules?: CommentReplyRule[];
-  /** Instagram @mention reply rules (public replies only), stored in settings.mention_rules */
-  mention_rules?: MentionReplyRule[];
   tag_accounts: string[];
   always_on: boolean;
   active_from: string;

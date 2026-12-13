@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { AlertCircle, AlertTriangle, Loader2, Plus, RefreshCw, Trash2, Unplug, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { CHANNELS } from '../lib/channels';
-import { Agent, ChannelConnection, CommentReplyRule, MentionReplyRule } from '../types';
+import { Agent, ChannelConnection, CommentReplyRule } from '../types';
 import { apiFetch } from '../lib/api';
 import { disconnectWhatsAppConnection, manageChannelConnection } from '../lib/supabaseService';
 
@@ -44,8 +44,6 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
 
   // Instagram / Facebook Page comment automation: "if a comment contains X, reply with Y"
   const [commentRules, setCommentRules] = useState<CommentReplyRule[]>([]);
-  // Instagram @mentions: "when @handle mentions you, reply publicly with Y" (separate from comment rules)
-  const [mentionRules, setMentionRules] = useState<MentionReplyRule[]>([]);
 
   const [saving, setSaving] = useState(false);
   const [isDisconnectDialogOpen, setIsDisconnectDialogOpen] = useState(false);
@@ -72,13 +70,8 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
         timezone: connection.timezone || 'America/New_York',
       });
       setCommentRules(connection.comment_rules || []);
-      setMentionRules(connection.mention_rules || []);
     }
   }, [connection]);
-
-  const updateMentionRule = (index: number, changes: Partial<MentionReplyRule>) => {
-    setMentionRules((prev) => prev.map((r, i) => (i === index ? { ...r, ...changes } : r)));
-  };
 
   const updateRule = (index: number, changes: Partial<CommentReplyRule>) => {
     setCommentRules((prev) => prev.map((r, i) => (i === index ? { ...r, ...changes } : r)));
@@ -101,8 +94,6 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
   const channelMeta = CHANNELS[connection.channel] || CHANNELS.whatsapp;
   // Keyword comment rules (reply publicly and/or by private message) for Instagram and Facebook Pages
   const hasCommentRules = connection.channel === 'instagram' || connection.channel === 'messenger';
-  // @mentions of your account (Instagram only)
-  const hasMentions = connection.channel === 'instagram';
 
   const handleSave = async () => {
     setSaving(true);
@@ -138,23 +129,6 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
           comment_rules: cleanRules,
           comment_keywords: cleanRules.map((r) => r.keyword),
         });
-      }
-
-      if (hasMentions) {
-        const cleanMentionRules = mentionRules
-          .map((r) => ({ handle: r.handle.trim().replace(/^@+/, '').toLowerCase(), reply: r.reply.trim() }))
-          .filter((r) => r.handle || r.reply);
-        if (cleanMentionRules.some((r) => !r.handle || !r.reply)) {
-          toast.error('Each mention rule needs both an account handle and a reply. Fill in or remove the empty rule.');
-          setSaving(false);
-          return;
-        }
-        if (cleanMentionRules.some((r) => !/^[a-z0-9._]{1,30}$/.test(r.handle))) {
-          toast.error('Account handles can only use letters, numbers, dots and underscores, e.g. @northstar_home.');
-          setSaving(false);
-          return;
-        }
-        Object.assign(payload, { mention_rules: cleanMentionRules });
       }
 
       const res = await apiFetch(`/api/connections/${connection.id}`, {
@@ -523,93 +497,6 @@ export const ChannelSettingsPage: React.FC<ChannelSettingsPageProps> = ({
                     className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none"
                   />
                 </div>
-              )}
-
-              {hasMentions && (
-                <>
-                  <div className="flex items-center justify-between border-b border-border pb-4 pt-1">
-                    <div>
-                      <div className="text-sm font-medium text-foreground">Mentions</div>
-                      <div className="text-xs text-muted-foreground">
-                        Reply when someone @mentions you in their post or comment.
-                      </div>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={form.reply_tags}
-                      onChange={(e) =>
-                        setForm((prev) => ({ ...prev, reply_tags: e.target.checked }))
-                      }
-                      className="size-4 accent-primary"
-                    />
-                  </div>
-
-                  {form.reply_tags && (
-                    <div className="space-y-3 pt-1">
-                      <div>
-                        <div className="text-xs font-medium text-foreground">Mention reply rules</div>
-                        <div className="text-xs text-muted-foreground">
-                          When this account @mentions you in a post or comment, Zivofly replies publicly
-                          there (Instagram doesn't allow DMs for mentions). Each rule needs an account
-                          handle and a reply. Every mention shows in Inbox → Comments, so you can also
-                          answer by hand.
-                        </div>
-                      </div>
-
-                      {mentionRules.map((rule, index) => (
-                        <div
-                          key={index}
-                          className="rounded-lg border border-border bg-background p-3"
-                        >
-                          <div className="flex items-center gap-2">
-                            <input
-                              type="text"
-                              aria-label="Account handle"
-                              placeholder="Account, e.g. @northstar_home"
-                              value={rule.handle}
-                              onChange={(e) => updateMentionRule(index, { handle: e.target.value })}
-                              className="w-40 rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none"
-                            />
-                            <input
-                              type="text"
-                              aria-label="Mention reply"
-                              placeholder="Reply, e.g. Thanks for the shout-out!"
-                              value={rule.reply}
-                              onChange={(e) => updateMentionRule(index, { reply: e.target.value })}
-                              className="flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none"
-                            />
-                            <button
-                              type="button"
-                              aria-label="Remove mention rule"
-                              onClick={() =>
-                                setMentionRules((prev) => prev.filter((_, i) => i !== index))
-                              }
-                              className="rounded-lg p-2 text-muted-foreground hover:text-foreground hover:bg-accent transition-colors cursor-pointer"
-                            >
-                              <Trash2 className="size-4" />
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setMentionRules((prev) => [...prev, { handle: '', reply: '' }])
-                        }
-                        className="flex items-center gap-1.5 rounded-lg border border-border bg-background hover:bg-accent px-3 py-2 text-xs font-medium text-foreground transition-colors cursor-pointer"
-                      >
-                        <Plus className="size-3.5" />
-                        Add rule
-                      </button>
-                    </div>
-                  )}
-
-                  <div className="text-xs text-muted-foreground pt-1">
-                    Photo tags: Instagram doesn't let apps reply to posts you're tagged in. They are listed
-                    in Inbox → Tagged with a link to open them on Instagram.
-                  </div>
-                </>
               )}
 
             </>

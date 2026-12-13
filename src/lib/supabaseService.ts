@@ -577,9 +577,6 @@ export function mapSupabaseConnectionToFrontend(row: any, userId = ''): ChannelC
     reply_tags: row.reply_tags ?? false,
     comment_keywords: row.comment_keywords || [],
     comment_rules: Array.isArray(row.settings?.comment_rules) ? row.settings.comment_rules : [],
-    mention_rules: Array.isArray(row.settings?.mention_rules)
-      ? row.settings.mention_rules.map((r: any) => ({ handle: String(r?.handle || ''), reply: String(r?.reply || '') }))
-      : [],
     tag_accounts: row.tag_accounts || [],
     always_on: row.always_on ?? true,
     active_from: row.active_from ? String(row.active_from).slice(0, 5) : '08:00',
@@ -1762,16 +1759,15 @@ export async function updateSupabaseConnection(
   if (updates.active_days !== undefined) payload.active_days = updates.active_days;
   if (updates.timezone !== undefined) payload.timezone = updates.timezone;
 
-  // Comment reply rules live in settings.comment_rules and @mention rules in settings.mention_rules;
-  // keep the other settings keys.
-  if (updates.comment_rules !== undefined || updates.mention_rules !== undefined) {
+  // Comment reply rules live in settings.comment_rules; keep the other settings keys.
+  if (updates.comment_rules !== undefined) {
     const { data: current } = await supabase
       .from('channel_connections')
       .select('settings')
       .eq('id', connId)
       .maybeSingle();
     const nextSettings: Record<string, any> = { ...(current?.settings || {}) };
-    if (updates.comment_rules !== undefined) {
+    {
       nextSettings.comment_rules = (updates.comment_rules || [])
         .map((r) => ({
           keyword: String(r.keyword || '').trim(),
@@ -1780,14 +1776,6 @@ export async function updateSupabaseConnection(
           reply_publicly: r.reply_publicly === true,
         }))
         .filter((r) => r.keyword && r.reply);
-    }
-    if (updates.mention_rules !== undefined) {
-      nextSettings.mention_rules = (updates.mention_rules || [])
-        .map((r) => ({
-          handle: String(r.handle || '').trim().replace(/^@+/, '').toLowerCase(),
-          reply: String(r.reply || '').trim(),
-        }))
-        .filter((r) => r.handle && r.reply);
     }
     payload.settings = nextSettings;
   }
@@ -3802,26 +3790,16 @@ export async function getSupabaseConversations(userId: string): Promise<Conversa
             ? msgFeedback.created_at
             : msgMeta.feedbackCreatedAt,
           comment:
-            (msgMeta.surface === 'comment' || msgMeta.surface === 'mention') && m.direction === 'inbound'
+            msgMeta.surface === 'comment' && m.direction === 'inbound'
               ? {
-                  commentId:
-                    msgMeta.surface === 'mention'
-                      ? msgMeta.mention_target_id || msgMeta.ig_comment_id || msgMeta.ig_media_id || undefined
-                      : msgMeta.ig_comment_id || msgMeta.fb_comment_id || undefined,
+                  commentId: msgMeta.ig_comment_id || msgMeta.fb_comment_id || undefined,
                   postPermalink: msgMeta.post_permalink || undefined,
                   postThumbnailUrl: msgMeta.post_thumbnail_url || undefined,
-                  isMention: msgMeta.surface === 'mention' || undefined,
-                  mentionKind:
-                    msgMeta.surface === 'mention'
-                      ? msgMeta.mention_kind === 'caption'
-                        ? 'caption'
-                        : 'comment'
-                      : undefined,
                   hidden: msgMeta.hidden === true || undefined,
                 }
               : undefined,
           replyKind:
-            (msgMeta.surface === 'comment' || msgMeta.surface === 'mention') && m.direction === 'outbound'
+            msgMeta.surface === 'comment' && m.direction === 'outbound'
               ? msgMeta.replied_publicly && msgMeta.sent_as_dm
                 ? 'both'
                 : msgMeta.replied_publicly
@@ -3831,7 +3809,7 @@ export async function getSupabaseConversations(userId: string): Promise<Conversa
                 : undefined
               : undefined,
           replyToCommentId:
-            (msgMeta.surface === 'comment' || msgMeta.surface === 'mention') && m.direction === 'outbound'
+            msgMeta.surface === 'comment' && m.direction === 'outbound'
               ? msgMeta.reply_to_comment_id || msgMeta.ig_comment_id || msgMeta.fb_comment_id || undefined
               : undefined,
           publicReplyDeleted: msgMeta.public_reply_deleted === true || msgMeta.comment_deleted === true,
@@ -4134,7 +4112,7 @@ export async function sendSupabaseHumanReply(
       text: m.content ?? text,
       timestamp: m.created_at || new Date().toISOString(),
       replyKind:
-        meta.surface === 'comment' || meta.surface === 'mention'
+        meta.surface === 'comment'
           ? meta.sent_as_dm
             ? 'dm'
             : meta.replied_publicly
@@ -4142,7 +4120,7 @@ export async function sendSupabaseHumanReply(
             : undefined
           : undefined,
       replyToCommentId:
-        meta.surface === 'comment' || meta.surface === 'mention'
+        meta.surface === 'comment'
           ? meta.reply_to_comment_id || meta.ig_comment_id || meta.fb_comment_id || undefined
           : undefined,
     };
@@ -4230,37 +4208,6 @@ export async function setSupabaseCommentHidden(
     const message = await extractEdgeFunctionErrorMessage(error, response, data);
     throw new Error(message || `Could not ${hide ? 'hide' : 'unhide'} the comment. Please try again.`);
   }
-}
-
-/** A post where your Instagram account was photo-tagged (read only: Instagram doesn't allow replies there). */
-export interface InstagramTaggedPost {
-  id: string;
-  connection_id: string;
-  account: string;
-  caption: string;
-  media_type: string | null;
-  permalink: string | null;
-  timestamp: string | null;
-  username: string | null;
-  comments_count: number | null;
-  like_count: number | null;
-  thumbnail_url: string | null;
-}
-
-/** Lists posts where your connected Instagram accounts were photo-tagged (`instagram_send` action "list_tags"). */
-export async function listInstagramTaggedPosts(): Promise<{ tags: InstagramTaggedPost[]; warning?: string }> {
-  if (!supabase) throw new Error('Supabase client not configured');
-  const { data, error, response } = await supabase.functions.invoke('instagram_send', {
-    body: { action: 'list_tags' },
-  });
-  if (error || !data || data.success !== true) {
-    const message = await extractEdgeFunctionErrorMessage(error, response, data);
-    throw new Error(message || 'Could not load tagged posts. Please try again.');
-  }
-  return {
-    tags: Array.isArray(data.tags) ? data.tags : [],
-    warning: typeof data.warning === 'string' ? data.warning : undefined,
-  };
 }
 
 // ==========================================
