@@ -1246,7 +1246,28 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                       </div>
                     )}
 
-                    {isAgent ? (
+                    {isAgent && activeIsComment ? (
+                      // Comments section: no rating stars on AI replies (ratings stay in Chats)
+                      <div className="max-w-[78%]">
+                        <div className="rounded-2xl rounded-tr-none px-4 py-2.5 text-sm leading-relaxed bg-primary text-primary-foreground shadow-xs">
+                          <div className="flex items-center gap-1.5 mb-1 text-[10px] opacity-75">
+                            <span className="font-semibold">
+                              {activeConv.agentName || 'AI Agent'}
+                            </span>
+                            <span>•</span>
+                            <span>
+                              {new Date(m.timestamp).toLocaleTimeString([], {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </span>
+                          </div>
+                          {replyRef}
+                          {renderMessageText(m)}
+                          {replyTag}
+                        </div>
+                      </div>
+                    ) : isAgent ? (
                       <AgentResponseRating
                         messageId={m.id}
                         messageText={m.text}
