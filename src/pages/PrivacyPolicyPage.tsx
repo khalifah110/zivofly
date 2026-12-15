@@ -87,7 +87,7 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
           <ul className="list-disc pl-5 space-y-1.5 text-xs sm:text-sm text-muted-foreground leading-relaxed">
             <li>WhatsApp Business Platform.</li>
             <li>Instagram API (Instagram professional accounts connected through Facebook Login for Business / Instagram Login).</li>
-            <li>Facebook (Messenger direct messages and comments, through Facebook Login for Business).</li>
+            <li>Facebook Pages (Messenger direct messages and comments on the Page&apos;s posts, through Facebook Login for Business). Personal Facebook profiles are never connected or automated.</li>
           </ul>
           <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
             When a business connects one of these services, Zivofly processes information made available through the relevant API and the permissions granted by the business.
@@ -139,19 +139,49 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
 
           <div className="space-y-3 pt-1">
             <h3 className="text-sm sm:text-base font-semibold text-foreground">
-              1.3 Facebook Direct Messages and Comments
+              1.3 Facebook Page Messenger and Comments
             </h3>
             <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-              Facebook works the same way as Instagram. When a business connects its Facebook account, Zivofly only uses that connection to automate the business&apos;s direct messages and comments. Depending on the permissions the business grants (such as pages_show_list, pages_messaging, pages_read_engagement and pages_manage_engagement), Zivofly may process:
+              Zivofly automates <strong className="text-foreground">Facebook Pages only</strong>. It never connects to, automates or posts on personal Facebook profiles or accounts. A business connects through Facebook Login for Business. In Facebook&apos;s permission window, the business chooses which of its Pages it wants to automate, and Zivofly connects only the Pages selected there. The person who logs in does so only to authorize the business&apos;s Pages: Zivofly does not read, store or post anything on that person&apos;s personal profile, friends, timeline or personal messages. A business can change its selected Pages at any time by connecting again, or stop automation on a Page by disconnecting it.
+            </p>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              Zivofly asks for the following permissions for each connected Page and uses each one only for the purpose shown:
             </p>
             <ul className="list-disc pl-5 space-y-1.5 text-xs sm:text-sm text-muted-foreground leading-relaxed">
-              <li>Messenger direct messages sent to and from the business, with the sender&apos;s ID, name, timestamps and supported attachments.</li>
-              <li>Comments on the business&apos;s own posts, with the comment text, commenter ID and name, comment ID, post ID and timestamp.</li>
+              <li><strong className="text-foreground">pages_show_list:</strong> to list the Pages the business selected, so they can be connected and shown as connected in Zivofly.</li>
+              <li><strong className="text-foreground">pages_manage_metadata:</strong> to subscribe each connected Page to Meta webhooks, so Zivofly is told when a customer messages the Page or comments on its posts.</li>
+              <li><strong className="text-foreground">pages_messaging:</strong> to receive Messenger messages sent to the Page and send the replies written by the business&apos;s staff or its AI agent.</li>
+              <li><strong className="text-foreground">pages_read_engagement:</strong> to read the Page&apos;s own name and posts, so comments are linked to the right post and the AI agent has context about the business.</li>
+              <li><strong className="text-foreground">pages_read_user_content:</strong> to read the comments people leave on the Page&apos;s posts, so they appear in the Zivofly Inbox and the business&apos;s comment rules can respond.</li>
+              <li><strong className="text-foreground">pages_manage_engagement:</strong> to post replies under those comments, and to delete a reply, or a comment on the Page&apos;s own post, when the business chooses to do so in the Inbox.</li>
+              <li><strong className="text-foreground">Business Asset User Profile Access:</strong> to show the name of the customer who messaged or commented on the Page, so staff can see who they are talking to.</li>
+            </ul>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              Through these permissions, Zivofly may process:
+            </p>
+            <ul className="list-disc pl-5 space-y-1.5 text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              <li>Messenger direct messages sent to and from the business&apos;s Page, with the sender&apos;s Page-scoped ID, name, timestamps and supported attachments.</li>
+              <li>Comments on the Page&apos;s own posts, with the comment text, commenter ID and name, comment ID, post ID and timestamp.</li>
               <li>Replies the business or its AI agent sends to those messages and comments.</li>
             </ul>
             <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-              This information is used exactly as described for Instagram in section 1.2: to show conversations and comments in the Zivofly Inbox, let the business reply manually, and let the business&apos;s AI agent send automatic replies based on the business&apos;s settings. Zivofly does not use the Facebook connection for anything else, such as posting content, managing the account or reading other people&apos;s profiles.
+              This information is used only to show conversations and comments in the Zivofly Inbox, let the business reply manually, and let the business&apos;s AI agent send automatic replies based on the business&apos;s settings. Comment automation only runs on rules the business sets (for example, keywords) and can send a public reply under the comment and/or one private reply by Messenger to the person who commented.
             </p>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              Zivofly only publishes replies to messages and comments that people sent to the business&apos;s Page. It never creates posts of its own on the Page, never posts on anyone&apos;s personal profile, and does not use the Facebook connection for anything else, such as advertising, changing Page settings or reading other people&apos;s profiles.
+            </p>
+            <ul className="list-disc pl-5 space-y-1.5 text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              <li><strong className="text-foreground">AI replies:</strong> to write an automatic reply, the message or comment text, recent conversation context and the business&apos;s own information are sent to our AI model provider, OpenAI, through its API. OpenAI uses it only to generate the reply and does not use it to train its models (see section 1.5).</li>
+              <li><strong className="text-foreground">Disconnecting:</strong> a business can disconnect a Page in Zivofly (Channels &rarr; Facebook &rarr; Disconnect) or remove Zivofly in Facebook (Settings &amp; privacy &rarr; Settings &rarr; Business integrations). This stops all new access and deletes the saved Page access tokens straight away (see section 1.6).</li>
+              <li><strong className="text-foreground">Retention:</strong> Facebook data is stored encrypted and kept only while it is needed to provide the service to the connected business, until the business deletes the channel data or its Zivofly account, or we receive a valid deletion request (see section 1.7).</li>
+              <li>
+                <strong className="text-foreground">Deletion:</strong> a business can delete all data from a Facebook Page at any time by disconnecting the Page and clicking <strong className="text-foreground">Delete data</strong>. The full steps, including deletion by email, are in section 1.8 at{' '}
+                <a href="#meta-data-deletion" className="text-primary underline font-medium">
+                  zivofly.app/privacy#meta-data-deletion
+                </a>
+                .
+              </li>
+            </ul>
           </div>
 
           <div className="space-y-3 pt-1">
@@ -204,13 +234,13 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
 
           <div id="meta-data-deletion" className="space-y-3 pt-1 scroll-mt-24">
             <h3 className="text-sm sm:text-base font-semibold text-foreground">
-              1.8 How to Delete Your WhatsApp, Instagram or Facebook Data
+              1.8 How to Delete Your WhatsApp, Instagram or Facebook Page Data
             </h3>
             <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-              You can delete the data Zivofly holds from your WhatsApp number, Instagram account or Facebook account at any time. Disconnecting alone does not delete it:
+              You can delete the data Zivofly holds from your WhatsApp number, Instagram account or Facebook Page at any time. Disconnecting alone does not delete it:
             </p>
             <ol className="list-decimal pl-5 space-y-1.5 text-xs sm:text-sm text-muted-foreground leading-relaxed">
-              <li>Sign in to Zivofly and open Channels, then select the WhatsApp, Instagram or Facebook channel.</li>
+              <li>Sign in to Zivofly and open Channels, then select the WhatsApp, Instagram or Facebook Page channel.</li>
               <li>Click <strong className="text-foreground">Disconnect</strong> and confirm.</li>
               <li>Click <strong className="text-foreground">Delete data</strong> and confirm. This permanently deletes that channel&apos;s conversations, messages, comments, AI learning records, settings and saved access tokens straight away.</li>
             </ol>
