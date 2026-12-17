@@ -29,8 +29,14 @@ export const config = {
   pressone_account_sid: read("pressone_account_sid", false),
   pressone_auth_token: read("pressone_auth_token", false),
 
-  // Plotweaver speaks the answers (Hausa, Yoruba, Igbo, Pidgin, English, or a cloned voice).
-  plotweaver_api_key: read("plotweaver_api_key"),
+  // Google Gemini speaks normal calls (text to speech). Same Gemini key as the voice_ai edge function.
+  gemini_api_key: read("gemini_api_key"),
+  gemini_api_base: read("gemini_api_base", false) || "https://generativelanguage.googleapis.com/v1beta",
+  gemini_tts_model: read("gemini_tts_model", false) || "gemini-3.8-flash-tts",
+  gemini_tts_voice: read("gemini_tts_voice", false) || "Kore",
+
+  // Plotweaver: ONLY for businesses that turn on voice cloning. Optional.
+  plotweaver_api_key: read("plotweaver_api_key", false),
   plotweaver_api_base: read("plotweaver_api_base", false) || "https://api.plotweaver.app/v1",
 
   // Hosted Redis (Upstash REST). Optional: without it the server still works, with no cache.

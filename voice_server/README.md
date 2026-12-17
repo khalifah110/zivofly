@@ -11,8 +11,9 @@ This server does not touch WhatsApp, Instagram or Messenger.
 2. The phone provider calls `POST /calls/incoming`. We find the phone channel by the cloud number.
 3. Live audio comes over the WebSocket `/calls/media`. When the caller stops talking, that piece of audio goes
    to the `voice_ai` edge function. Google Gemini (`gemini-3.1-flash-lite`) hears it, finds the language
-   (English, Pidgin, Hausa, Yoruba or Igbo) and writes the answer as text. Plotweaver then speaks the answer,
-   in the business's cloned voice if it is turned on, otherwise in a ready-made Nigerian voice.
+   (English, Pidgin, Hausa, Yoruba or Igbo) and writes the answer as text. Gemini text to speech
+   (`gemini-3.8-flash-tts`) then speaks it. Only if the business turned on voice cloning does Plotweaver
+   speak instead, in the cloned voice. Yoruba is not on Gemini's speech list yet, so test it before launch.
    Only the caller's speech is sent (never silence), and fixed lines are cached in Redis.
 4. If the answer is slow, the caller hears a short holding line after 1.5 seconds.
 5. If the AI is stuck, it says "please hold" and rings the owner's second number (`/calls/dial_done`).
@@ -28,7 +29,10 @@ This server does not touch WhatsApp, Instagram or Messenger.
 | `phone_provider` | `telnyx` (default) or `pressone` |
 | `telnyx_account_sid`, `telnyx_api_key`, `telnyx_public_key` | Telnyx account UUID, API key, webhook public key |
 | `pressone_account_sid`, `pressone_auth_token` | Only if `phone_provider` is `pressone` |
-| `plotweaver_api_key` | Plotweaver: speaks the answers (all languages, cloned voice) |
+| `gemini_api_key` | Google Gemini: speaks normal calls (text to speech) |
+| `gemini_tts_model` (optional) | Default `gemini-3.8-flash-tts` |
+| `gemini_tts_voice` (optional) | Gemini voice name, default `Kore` |
+| `plotweaver_api_key` (optional) | Plotweaver: ONLY for businesses with voice cloning turned on |
 | `upstash_redis_rest_url`, `upstash_redis_rest_token` | Redis cache (optional) |
 
 ## Supabase secrets for `voice_ai`
@@ -59,4 +63,4 @@ npm test
 npm start
 ```
 
-Before the first live call, check every line marked `ASSUMED` in `src/speech.ts` against Plotweaver's API reference.
+Before the first cloned-voice call, check every line marked `ASSUMED` in `src/speech.ts` against Plotweaver's API reference.
