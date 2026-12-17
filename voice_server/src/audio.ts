@@ -56,6 +56,27 @@ export function mulawToWav(mulaw: Uint8Array, sampleRate = 8000): Uint8Array {
   return out;
 }
 
+// Plain 16-bit PCM WAV (8 kHz), for services that do not read mu-law WAV.
+export function mulawToPcmWav(mulaw: Uint8Array, sampleRate = 8000): Uint8Array {
+  const dataBytes = mulaw.length * 2;
+  const out = Buffer.alloc(44 + dataBytes);
+  out.write("RIFF", 0);
+  out.writeUInt32LE(36 + dataBytes, 4);
+  out.write("WAVE", 8);
+  out.write("fmt ", 12);
+  out.writeUInt32LE(16, 16);
+  out.writeUInt16LE(1, 20);
+  out.writeUInt16LE(1, 22);
+  out.writeUInt32LE(sampleRate, 24);
+  out.writeUInt32LE(sampleRate * 2, 28);
+  out.writeUInt16LE(2, 32);
+  out.writeUInt16LE(16, 34);
+  out.write("data", 36);
+  out.writeUInt32LE(dataBytes, 40);
+  for (let i = 0; i < mulaw.length; i++) out.writeInt16LE(mulawToPcm16(mulaw[i]), 44 + i * 2);
+  return new Uint8Array(out);
+}
+
 // Finds where the caller starts and stops talking.
 // Feed it 20 ms chunks; it returns a full utterance when the caller pauses.
 export class UtteranceDetector {

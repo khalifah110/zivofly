@@ -47,3 +47,10 @@ test("a short noise is ignored", () => {
   for (let i = 0; i < 10; i++) out = d.push(quiet).utterance ?? out;
   assert.equal(out, null);
 });
+
+test("PCM WAV has 2 bytes per sample", async () => {
+  const { mulawToPcmWav } = await import("./audio.js");
+  const wav = mulawToPcmWav(new Uint8Array(160).fill(0xff));
+  assert.equal(wav.length, 44 + 320);
+  assert.equal(Buffer.from(wav).toString("ascii", 0, 4), "RIFF");
+});

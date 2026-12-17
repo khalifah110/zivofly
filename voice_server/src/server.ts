@@ -7,7 +7,7 @@ import { WebSocketServer, WebSocket } from "ws";
 import { config, call_defaults } from "./config.js";
 import { UtteranceDetector } from "./audio.js";
 import { dialOwner, isValidSignature, sayAndHangup, streamToAi, toE164 } from "./oneml.js";
-import { default_voices, normalizeLanguage, speak, speakCached, transcribe, transcribeWav, type LanguageCode } from "./speech.js";
+import { hear, normalizeLanguage, plotweaverTranscribe, speak, speakCached, type LanguageCode } from "./speech.js";
 import { line } from "./lines.js";
 import { askAgent } from "./brain.js";
 import { open_call_count } from "./cache.js";
@@ -189,7 +189,7 @@ async function saveOwnerTalk(conversationId: string, recordingUrl: string, callS
     headers: { Authorization: `Basic ${auth}` },
   });
   if (!audio.ok) throw new Error(`Could not download recording (${audio.status})`);
-  const { text } = await transcribeWav(new Uint8Array(await audio.arrayBuffer()), 60000);
+  const { text } = await plotweaverTranscribe(new Uint8Array(await audio.arrayBuffer()), 60000);
   if (!text) return;
   const call = await store.getCall(callSid);
   const conn = call ? await store.findPhoneConnection(call.business_number_e164) : null;
@@ -208,6 +208,7 @@ class CallSession {
   private conversationId = "";
   private conn: store.PhoneConnection | null = null;
   private language: LanguageCode = "en";
+  private knownLanguage: LanguageCode | null = null; // set after the caller's first words
   private detector = new UtteranceDetector(call_defaults.silence_end_ms);
   private speaking = false;
   private thinking = false;
@@ -219,9 +220,9 @@ class CallSession {
       console.error("Call session error", e instanceof Error ? e.message : e)));
   }
 
-  private get voice(): string {
+  private get clonedVoice(): string | null {
     const s = this.conn?.settings;
-    return s?.voice_clone_enabled && s.voice_clone_id ? s.voice_clone_id : default_voices[this.language];
+    return s?.voice_clone_enabled && s.voice_clone_id ? s.voice_clone_id : null;
   }
 
   private async onMessage(raw: string): Promise<void> {
@@ -269,12 +270,12 @@ class CallSession {
     // If the answer takes long, say a short holding line, so the caller never hears silence.
     const holdTimer = setTimeout(() => void this.say(line("hold", this.language), true), call_defaults.holding_line_after_ms);
     try {
-      const heard = await transcribe(utterance);
+      const heard = await hear(utterance, this.knownLanguage);
       if (!heard.text) {
         clearTimeout(holdTimer);
         return this.say(line("not_heard", this.language), true);
       }
-      if (heard.language) this.language = heard.language;
+      if (heard.language) { this.language = heard.language; this.knownLanguage = heard.language; }
 
       const turn = await askAgent({
         workspace_id: this.conn.workspace_id,
@@ -314,7 +315,7 @@ class CallSession {
   // Speaks text into the call. Fixed lines come from the Redis audio cache.
   private async say(text: string, fixed: boolean): Promise<void> {
     if (this.ws.readyState !== WebSocket.OPEN) return;
-    const audio = fixed ? await speakCached(text, this.language, this.voice) : await speak(text, this.language, this.voice);
+    const audio = fixed ? await speakCached(text, this.language, this.clonedVoice) : await speak(text, this.language, this.clonedVoice);
     this.speaking = true;
     for (let i = 0; i < audio.length; i += 160) { // 20 ms per frame
       this.ws.send(JSON.stringify({

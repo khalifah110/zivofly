@@ -9,8 +9,12 @@ This server does not touch WhatsApp, Instagram or Messenger.
 
 1. The business forwards its SIM to its Zivofly cloud number (PressOne Signals): dial `**21*` + cloud number + `#`.
 2. PressOne calls `POST /pressone/incoming`. We find the phone channel by the cloud number.
-3. Live audio comes over the WebSocket `/pressone/media`. We turn speech into text (Plotweaver),
-   ask the `voice_ai` edge function, and speak the answer back (Plotweaver, or the cloned voice).
+3. Live audio comes over the WebSocket `/pressone/media`. We turn speech into text,
+   ask the `voice_ai` edge function, and speak the answer back. To keep cost low:
+   - the caller's first words go to Plotweaver, which tells us the language;
+   - English and Pidgin then use OpenAI for hearing and speaking (cheaper);
+   - Hausa, Yoruba, Igbo and any cloned voice use Plotweaver;
+   - only the moments the caller speaks are sent, never silence, and fixed lines are cached.
 4. If the answer is slow, the caller hears a short holding line after 1.5 seconds.
 5. If the AI is stuck, it says "please hold" and rings the owner's second number (`/pressone/dial_done`).
    If the owner does not answer in 20 seconds, the AI comes back, takes a message, and the owner gets a notification.
@@ -23,7 +27,8 @@ This server does not touch WhatsApp, Instagram or Messenger.
 | `public_base_url` | This server's https address |
 | `supabase_url`, `supabase_secret_role_key` | Supabase project |
 | `pressone_account_sid`, `pressone_auth_token` | PressOne Signals account |
-| `plotweaver_api_key` | Plotweaver voice API |
+| `plotweaver_api_key` | Plotweaver voice API (Hausa, Yoruba, Igbo, cloned voice) |
+| `openai_api_key`, `openai_voice` | OpenAI hearing and speaking for English and Pidgin (voice default `alloy`) |
 | `upstash_redis_rest_url`, `upstash_redis_rest_token` | Redis cache (optional) |
 
 ## PressOne number settings

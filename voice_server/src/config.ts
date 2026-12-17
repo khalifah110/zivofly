@@ -25,6 +25,10 @@ export const config = {
   plotweaver_api_key: read("plotweaver_api_key"),
   plotweaver_api_base: read("plotweaver_api_base", false) || "https://api.plotweaver.app/v1",
 
+  // OpenAI: hearing and speaking for English and Pidgin calls (cheaper than Plotweaver).
+  openai_api_key: read("openai_api_key"),
+  openai_voice: read("openai_voice", false) || "alloy",
+
   // Hosted Redis (Upstash REST). Optional: without it the server still works, with no cache.
   upstash_redis_rest_url: read("upstash_redis_rest_url", false),
   upstash_redis_rest_token: read("upstash_redis_rest_token", false),
