@@ -29,19 +29,15 @@ export const config = {
   pressone_account_sid: read("pressone_account_sid", false),
   pressone_auth_token: read("pressone_auth_token", false),
 
-  // Voice provider for Hausa, Yoruba, Igbo, Pidgin and English
+  // Plotweaver speaks the answers (Hausa, Yoruba, Igbo, Pidgin, English, or a cloned voice).
   plotweaver_api_key: read("plotweaver_api_key"),
   plotweaver_api_base: read("plotweaver_api_base", false) || "https://api.plotweaver.app/v1",
-
-  // OpenAI: hearing and speaking for English and Pidgin calls (cheaper than Plotweaver).
-  openai_api_key: read("openai_api_key"),
-  openai_voice: read("openai_voice", false) || "alloy",
 
   // Hosted Redis (Upstash REST). Optional: without it the server still works, with no cache.
   upstash_redis_rest_url: read("upstash_redis_rest_url", false),
   upstash_redis_rest_token: read("upstash_redis_rest_token", false),
 
-  // Edge function that writes phone answers. Separate from zivofy_ai on purpose.
+  // Edge function (Google Gemini) that hears the caller and writes answers. Separate from zivofy_ai on purpose.
   voice_ai_function: read("voice_ai_function", false) || "voice_ai",
 };
 

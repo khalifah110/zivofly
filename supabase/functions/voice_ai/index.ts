@@ -1,17 +1,24 @@
-// voice_ai: writes the agent's spoken answer for phone calls.
-// It is separate from zivofy_ai on purpose, so phone work never changes the
-// WhatsApp, Instagram and Messenger replies. Only the Zivofly voice server calls it.
+// voice_ai: the phone agent's brain, using Google Gemini.
+// It hears the caller's audio, works out their language, and writes the answer as text
+// (Plotweaver then speaks it). Phone calls only: it is separate from zivofy_ai on purpose,
+// so WhatsApp, Instagram and Messenger replies are never affected.
+// Only the Zivofly voice server calls it (x-zivofly-internal-key).
+//
+// Actions:
+//   "turn"       caller audio -> { heard, language, answer, transfer_to_owner, transfer_reason }
+//   "transcribe" a call recording -> { text }   (the owner's talk, so the AI remembers it)
 import { createClient } from "npm:@supabase/supabase-js@2";
 
-const CHAT_MODEL = "gpt-4.1-mini";
-const EMBEDDING_MODEL = "text-embedding-3-small";
+const DEFAULT_MODEL = "gemini-3.1-flash-lite";
+const EMBEDDING_MODEL = "text-embedding-3-small"; // matches the saved knowledge_chunks
+const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 
-const LANGUAGE_NAMES: Record<string, string> = {
+const LANGUAGES: Record<string, string> = {
   en: "English",
+  pcm: "Nigerian Pidgin",
   ha: "Hausa",
   yo: "Yoruba",
   ig: "Igbo",
-  pcm: "Nigerian Pidgin",
 };
 
 function json(body: unknown, status = 200) {
@@ -25,44 +32,85 @@ function safeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-async function embed(apiKey: string, text: string): Promise<number[]> {
-  const response = await fetch("https://api.openai.com/v1/embeddings", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ model: EMBEDDING_MODEL, dimensions: 1536, input: [text] }),
-  });
-  const result = await response.json();
-  if (!response.ok) throw new Error(`Embedding failed with HTTP ${response.status}`);
-  return result.data[0].embedding;
+function env(name: string): string {
+  return (Deno.env.get(name) ?? Deno.env.get(name.toUpperCase()) ?? "").trim();
 }
 
-function cosine(a: number[], b: number[]): number {
-  let dot = 0, aa = 0, bb = 0;
-  for (let i = 0; i < a.length; i++) { dot += a[i] * b[i]; aa += a[i] * a[i]; bb += b[i] * b[i]; }
-  return dot / (Math.sqrt(aa * bb) || 1);
+async function gemini(model: string, apiKey: string, body: unknown): Promise<any> {
+  const response = await fetch(`${GEMINI_BASE}/${model}:generateContent`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+    body: JSON.stringify(body),
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    console.error("Gemini error:", JSON.stringify(result).slice(0, 500));
+    throw new Error(`Gemini request failed with HTTP ${response.status}`);
+  }
+  return result;
+}
+
+function partsOf(result: any): any[] {
+  return result?.candidates?.[0]?.content?.parts ?? [];
+}
+
+function textOf(result: any): string {
+  return partsOf(result).filter((p: any) => typeof p.text === "string" && !p.thought).map((p: any) => p.text).join("").trim();
+}
+
+async function embed(openaiKey: string, text: string): Promise<number[] | null> {
+  if (!openaiKey) return null;
+  const response = await fetch("https://api.openai.com/v1/embeddings", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${openaiKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ model: EMBEDDING_MODEL, dimensions: 1536, input: [text] }),
+  });
+  if (!response.ok) return null;
+  const result = await response.json();
+  return result.data?.[0]?.embedding ?? null;
 }
 
 Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ success: false, error: "Method not allowed." }, 405);
 
-  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+  const serviceRoleKey = env("SUPABASE_SERVICE_ROLE_KEY");
   if (!safeEqual(serviceRoleKey, req.headers.get("x-zivofly-internal-key") ?? "")) {
     return json({ success: false, error: "Not allowed." }, 401);
   }
-  const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
-  const openaiKey = Deno.env.get("gpt_api") ?? "";
-  if (!supabaseUrl || !openaiKey) return json({ success: false, error: "Server configuration missing." }, 500);
+  const supabaseUrl = env("SUPABASE_URL");
+  const geminiKey = env("gemini_api_key");
+  const model = env("gemini_voice_model") || DEFAULT_MODEL;
+  if (!supabaseUrl || !geminiKey) return json({ success: false, error: "Server configuration missing." }, 500);
 
   try {
     const body = await req.json();
+    const audio = String(body.audio_base64 ?? "");
+    const mimeType = String(body.audio_mime_type ?? "audio/wav");
+    if (!audio) return json({ success: false, error: "audio_base64 is required." }, 400);
+    if (audio.length > 18_000_000) return json({ success: false, error: "Audio is too long." }, 413);
+
+    // ---------------------------------------------------- transcribe a recording
+    if (body.action === "transcribe") {
+      const result = await gemini(model, geminiKey, {
+        contents: [{
+          role: "user",
+          parts: [
+            { inlineData: { mimeType, data: audio } },
+            { text: "Write down what was said in this phone call between a customer and a business owner, in the language spoken. Label lines 'Customer:' and 'Owner:' when you can tell them apart. Text only." },
+          ],
+        }],
+      });
+      return json({ success: true, text: textOf(result) });
+    }
+
+    // ---------------------------------------------------- one turn of a live call
     const workspaceId = String(body.workspace_id ?? "");
     const agentId = String(body.agent_id ?? "");
     const conversationId = String(body.conversation_id ?? "");
-    const message = String(body.message ?? "").trim().slice(0, 4000);
-    const language = LANGUAGE_NAMES[String(body.language)] ?? "the caller's language";
+    const lastLanguage = LANGUAGES[String(body.language)] ? String(body.language) : "";
     const ownerAvailable = body.owner_available === true;
-    if (!workspaceId || !agentId || !conversationId || !message) {
-      return json({ success: false, error: "workspace_id, agent_id, conversation_id and message are required." }, 400);
+    if (!workspaceId || !agentId || !conversationId) {
+      return json({ success: false, error: "workspace_id, agent_id and conversation_id are required." }, 400);
     }
 
     const admin = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false } });
@@ -85,6 +133,35 @@ Deno.serve(async (req) => {
       .maybeSingle();
     if (!conversation) return json({ success: false, error: "Call conversation not found." }, 404);
 
+    // Step 1: hear. Gemini writes down what the caller said and names the language.
+    const heardResult = await gemini(model, geminiKey, {
+      contents: [{
+        role: "user",
+        parts: [
+          { inlineData: { mimeType, data: audio } },
+          { text: "A customer is speaking on a phone call to a Nigerian business. They may speak English, Nigerian Pidgin, Hausa, Yoruba or Igbo, or mix them. Write down exactly what they said, in the words they used. Give the main language code: en, pcm, ha, yo or ig. If there is no clear speech, return an empty transcript." },
+        ],
+      }],
+      generationConfig: {
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: "OBJECT",
+          properties: {
+            transcript: { type: "STRING" },
+            language: { type: "STRING", enum: ["en", "pcm", "ha", "yo", "ig"] },
+          },
+          required: ["transcript", "language"],
+        },
+      },
+    });
+    let heard = { transcript: "", language: lastLanguage || "en" };
+    try { heard = { ...heard, ...JSON.parse(textOf(heardResult) || "{}") }; } catch { /* keep empty */ }
+    const transcript = String(heard.transcript ?? "").trim().slice(0, 4000);
+    const language = LANGUAGES[heard.language] ? heard.language : (lastLanguage || "en");
+    if (!transcript) {
+      return json({ success: true, heard: "", language, answer: "", transfer_to_owner: false, transfer_reason: null });
+    }
+
     // Memory: the last messages with this caller, from this call and earlier calls.
     const { data: past } = await admin
       .from("messages")
@@ -92,98 +169,94 @@ Deno.serve(async (req) => {
       .eq("conversation_id", conversationId)
       .order("created_at", { ascending: false })
       .limit(20);
-    const history: Array<{ role: "user" | "assistant"; content: string }> = [];
+    const contents: any[] = [];
     const notes: string[] = [];
     for (const m of (past ?? []).reverse()) {
       if (!m.content) continue;
-      if (m.sender_type === "system") notes.push(`${m.created_at}: ${m.content}`);
-      else history.push({ role: m.sender_type === "customer" ? "user" : "assistant", content: m.content });
+      if (m.sender_type === "system") { notes.push(`${m.created_at}: ${m.content}`); continue; }
+      const role = m.sender_type === "customer" ? "user" : "model";
+      const last = contents.at(-1);
+      if (last && last.role === role) last.parts.push({ text: m.content });
+      else contents.push({ role, parts: [{ text: m.content }] });
     }
-    history.push({ role: "user", content: message });
+    if (contents.at(-1)?.role === "user") contents.at(-1).parts.push({ text: transcript });
+    else contents.push({ role: "user", parts: [{ text: transcript }] });
 
-    // Business knowledge, the same sources zivofy_ai uses.
-    const queryEmbedding = await embed(openaiKey, message);
-    const { data: chunks } = await admin.rpc("match_knowledge_chunks", {
-      p_workspace_id: workspaceId,
-      p_agent_id: agentId,
-      p_query_embedding: queryEmbedding,
-      p_match_count: 6,
-    });
+    // Business knowledge: the same saved chunks and approved answers the chat agent uses.
+    const queryEmbedding = await embed(env("gpt_api"), transcript);
+    let knowledge = "";
+    if (queryEmbedding) {
+      const { data: chunks } = await admin.rpc("match_knowledge_chunks", {
+        p_workspace_id: workspaceId,
+        p_agent_id: agentId,
+        p_query_embedding: queryEmbedding,
+        p_match_count: 6,
+      });
+      knowledge = (chunks ?? []).map((x: any) => x.content).join("\n\n---\n\n");
+    }
     const { data: learned } = await admin
       .from("ai_learned_answers")
-      .select("question, answer, embedding")
+      .select("question, answer")
       .eq("workspace_id", workspaceId)
       .eq("agent_id", agentId)
       .eq("is_active", true)
-      .limit(100);
-    const learnedMatches = (learned ?? [])
-      .map((x: any) => {
-        let v = x.embedding;
-        if (typeof v === "string") { try { v = JSON.parse(v); } catch { v = null; } }
-        return { ...x, score: Array.isArray(v) && v.length === queryEmbedding.length ? cosine(queryEmbedding, v.map(Number)) : 0 };
-      })
-      .filter((x: any) => x.score >= 0.72)
-      .sort((a: any, b: any) => b.score - a.score)
-      .slice(0, 3);
-
-    const knowledge = [
-      ...(chunks ?? []).map((x: any) => x.content),
-      ...learnedMatches.map((x: any) => `Q: ${x.question}\nA: ${x.answer}`),
-    ].join("\n\n---\n\n");
+      .limit(20);
+    const learnedText = (learned ?? []).map((x: any) => `Q: ${x.question}\nA: ${x.answer}`).join("\n\n");
 
     const instructions = [
       agent.role_prompt?.trim() || "You are the business's customer service representative.",
       `Your name is ${agent.name}. Tone: ${agent.tone || "friendly"}.`,
       "You are speaking on a PHONE CALL. Your words are read aloud.",
-      `Answer in ${language}. If the caller mixes languages, use the main one they speak.`,
+      `Answer in ${LANGUAGES[language]}, the language the caller is using now.`,
       "Keep each answer to one or two short sentences, then let the caller speak. No lists, no symbols, no web links, no emojis.",
-      "Speak like an experienced staff member who knows the business. State facts directly in 'we' form. Example: say 'We give a refund only when the item is returned within 5 days of delivery.'",
+      "Speak like an experienced staff member who knows the business. State facts directly in 'we' form. Example: 'We give a refund only when the item is returned within 5 days of delivery.'",
       "Never mention policies, documents, a knowledge base, files, searching or checking. Never say you are an AI.",
       "Never invent prices, rules, stock or facts that are not in the business information below.",
-      "Payments: customers pay by bank transfer. Give the bank details only if they are in the business information. Ask the customer to send the receipt to the business's WhatsApp. NEVER say a payment is received or confirmed; say the team will confirm it shortly.",
+      "Payments: customers pay by bank transfer. Give bank details only if they are in the business information. Ask the customer to send the receipt to the business's WhatsApp. NEVER say a payment is received or confirmed; say the team will confirm it shortly.",
       ownerAvailable
-        ? "If the business information does not answer the question, or the caller asks for a person, or the caller is upset, call the transfer_to_owner tool instead of guessing."
+        ? "If the business information does not answer the question, or the caller asks for a person, or the caller is upset, call the transfer_to_owner function instead of guessing."
         : "If the business information does not answer the question, or the caller asks for a person, say a colleague will call them back and ask for their message.",
       notes.length ? `NOTES FROM EARLIER CALLS WITH THIS CALLER:\n${notes.join("\n")}` : "",
       knowledge ? `BUSINESS INFORMATION:\n${knowledge}` : "No business information matched this question.",
+      learnedText ? `OWNER-APPROVED ANSWERS:\n${learnedText}` : "",
     ].filter(Boolean).join("\n\n");
 
-    const tools = ownerAvailable
-      ? [{
-        type: "function",
-        name: "transfer_to_owner",
-        description: "Connect the caller to the business owner by phone.",
-        parameters: {
-          type: "object",
-          properties: { reason: { type: "string", description: "Short reason, for the owner." } },
-          required: ["reason"],
-          additionalProperties: false,
-        },
-      }]
-      : [];
-
-    const response = await fetch("https://api.openai.com/v1/responses", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${openaiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ model: CHAT_MODEL, instructions, input: history, ...(tools.length ? { tools } : {}) }),
+    // Step 2: think and write the answer.
+    const answerResult = await gemini(model, geminiKey, {
+      systemInstruction: { parts: [{ text: instructions }] },
+      contents,
+      ...(ownerAvailable
+        ? {
+          tools: [{
+            functionDeclarations: [{
+              name: "transfer_to_owner",
+              description: "Connect the caller to the business owner by phone.",
+              parameters: {
+                type: "OBJECT",
+                properties: { reason: { type: "STRING", description: "Short reason, for the owner." } },
+                required: ["reason"],
+              },
+            }],
+          }],
+        }
+        : {}),
     });
-    const result = await response.json();
-    if (!response.ok) throw new Error(`AI request failed with HTTP ${response.status}`);
 
-    const transfer = (result.output ?? []).find((x: any) => x.type === "function_call" && x.name === "transfer_to_owner");
+    const transfer = partsOf(answerResult).find((p: any) => p.functionCall?.name === "transfer_to_owner");
     if (transfer) {
-      let reason = "The caller needs help the agent could not give.";
-      try { reason = String(JSON.parse(transfer.arguments || "{}").reason || reason); } catch { /* keep default */ }
-      return json({ success: true, answer: "", transfer_to_owner: true, transfer_reason: reason });
+      const reason = String(transfer.functionCall.args?.reason || "The caller needs help the agent could not give.");
+      return json({ success: true, heard: transcript, language, answer: "", transfer_to_owner: true, transfer_reason: reason });
     }
 
-    const answer = (result.output ?? [])
-      .flatMap((x: any) => x.content ?? [])
-      .filter((x: any) => x.type === "output_text")
-      .map((x: any) => x.text)
-      .join(" ")
-      .trim();
-    return json({ success: true, answer, transfer_to_owner: false, transfer_reason: null, usage: result.usage ?? null });
+    return json({
+      success: true,
+      heard: transcript,
+      language,
+      answer: textOf(answerResult),
+      transfer_to_owner: false,
+      transfer_reason: null,
+      usage: { hearing: heardResult.usageMetadata ?? null, answer: answerResult.usageMetadata ?? null },
+    });
   } catch (error) {
     console.error("voice_ai error:", error);
     return json({ success: false, error: error instanceof Error ? error.message : "Unexpected error." }, 500);

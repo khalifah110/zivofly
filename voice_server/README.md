@@ -9,12 +9,11 @@ This server does not touch WhatsApp, Instagram or Messenger.
 
 1. The business forwards its SIM to its Zivofly cloud number (Telnyx by default, PressOne Signals also works): dial `**21*` + cloud number + `#`.
 2. The phone provider calls `POST /calls/incoming`. We find the phone channel by the cloud number.
-3. Live audio comes over the WebSocket `/calls/media`. We turn speech into text,
-   ask the `voice_ai` edge function, and speak the answer back. To keep cost low:
-   - the caller's first words go to Plotweaver, which tells us the language;
-   - English and Pidgin then use OpenAI for hearing and speaking (cheaper);
-   - Hausa, Yoruba, Igbo and any cloned voice use Plotweaver;
-   - only the moments the caller speaks are sent, never silence, and fixed lines are cached.
+3. Live audio comes over the WebSocket `/calls/media`. When the caller stops talking, that piece of audio goes
+   to the `voice_ai` edge function. Google Gemini (`gemini-3.1-flash-lite`) hears it, finds the language
+   (English, Pidgin, Hausa, Yoruba or Igbo) and writes the answer as text. Plotweaver then speaks the answer,
+   in the business's cloned voice if it is turned on, otherwise in a ready-made Nigerian voice.
+   Only the caller's speech is sent (never silence), and fixed lines are cached in Redis.
 4. If the answer is slow, the caller hears a short holding line after 1.5 seconds.
 5. If the AI is stuck, it says "please hold" and rings the owner's second number (`/calls/dial_done`).
    If the owner does not answer in 20 seconds, the AI comes back, takes a message, and the owner gets a notification.
@@ -29,9 +28,14 @@ This server does not touch WhatsApp, Instagram or Messenger.
 | `phone_provider` | `telnyx` (default) or `pressone` |
 | `telnyx_account_sid`, `telnyx_api_key`, `telnyx_public_key` | Telnyx account UUID, API key, webhook public key |
 | `pressone_account_sid`, `pressone_auth_token` | Only if `phone_provider` is `pressone` |
-| `plotweaver_api_key` | Plotweaver voice API (Hausa, Yoruba, Igbo, cloned voice) |
-| `openai_api_key`, `openai_voice` | OpenAI hearing and speaking for English and Pidgin (voice default `alloy`) |
+| `plotweaver_api_key` | Plotweaver: speaks the answers (all languages, cloned voice) |
 | `upstash_redis_rest_url`, `upstash_redis_rest_token` | Redis cache (optional) |
+
+## Supabase secrets for `voice_ai`
+
+- `gemini_api_key`: Google Gemini API key.
+- `gemini_voice_model` (optional): defaults to `gemini-3.1-flash-lite`; set `gemini-3.5-flash` if answers need to be smarter.
+- `gpt_api` (already exists): used only to search the saved business knowledge.
 
 ## Phone number settings (Telnyx TeXML app, or PressOne)
 

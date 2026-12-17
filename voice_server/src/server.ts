@@ -8,9 +8,9 @@ import { config, call_defaults } from "./config.js";
 import { UtteranceDetector } from "./audio.js";
 import { dialOwner, sayAndHangup, toE164 } from "./oneml.js";
 import { Telephony } from "./telephony.js";
-import { hear, normalizeLanguage, plotweaverTranscribe, speak, speakCached, type LanguageCode } from "./speech.js";
+import { normalizeLanguage, speak, speakCached, type LanguageCode } from "./speech.js";
 import { line } from "./lines.js";
-import { askAgent } from "./brain.js";
+import { askAgent, transcribeRecording } from "./brain.js";
 import { open_call_count } from "./cache.js";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import * as store from "./store.js";
@@ -180,7 +180,7 @@ const server = http.createServer(async (req, res) => {
 async function saveOwnerTalk(conversationId: string, recordingUrl: string, callSid: string): Promise<void> {
   if (!conversationId || !recordingUrl) return;
   const audio = await phone.downloadRecording(recordingUrl);
-  const { text } = await plotweaverTranscribe(audio, 60000);
+  const text = await transcribeRecording(audio);
   if (!text) return;
   const call = await store.getCall(callSid);
   const conn = call ? await store.findPhoneConnection(call.business_number_e164) : null;
@@ -261,23 +261,19 @@ class CallSession {
     // If the answer takes long, say a short holding line, so the caller never hears silence.
     const holdTimer = setTimeout(() => void this.say(line("hold", this.language), true), call_defaults.holding_line_after_ms);
     try {
-      const heard = await hear(utterance, this.knownLanguage);
-      if (!heard.text) {
-        clearTimeout(holdTimer);
-        return this.say(line("not_heard", this.language), true);
-      }
-      if (heard.language) { this.language = heard.language; this.knownLanguage = heard.language; }
-
+      // Gemini hears the audio, finds the language and writes the answer, in one request.
       const turn = await askAgent({
         workspace_id: this.conn.workspace_id,
         agent_id: this.conn.agent_id,
         conversation_id: this.conversationId,
-        message: heard.text,
-        language: this.language,
+        audio_mulaw: utterance,
+        language: this.knownLanguage,
         owner_available: Boolean(this.conn.settings.owner_second_number_e164),
       });
       clearTimeout(holdTimer);
-      await store.saveMessage(this.conn, this.conversationId, "customer", heard.text, { language: this.language, call_sid: this.callSid });
+      if (turn.language) { this.language = turn.language; this.knownLanguage = turn.language; }
+      if (!turn.heard) return this.say(line("not_heard", this.language), true);
+      await store.saveMessage(this.conn, this.conversationId, "customer", turn.heard, { language: this.language, call_sid: this.callSid });
 
       if (turn.transfer_to_owner && this.conn.settings.owner_second_number_e164) {
         await store.saveMessage(this.conn, this.conversationId, "system", `Call forwarded to the owner: ${turn.transfer_reason ?? "agent could not answer"}`, { call_sid: this.callSid });
