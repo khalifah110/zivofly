@@ -95,13 +95,13 @@ export async function openConversation(conn: PhoneConnection, callerNumber: stri
   return data.id;
 }
 
-export async function startCall(conn: PhoneConnection, conversationId: string, callSid: string, caller: string): Promise<void> {
+export async function startCall(conn: PhoneConnection, conversationId: string, callSid: string, caller: string, provider: string): Promise<void> {
   await db.from("voice_calls").upsert(
     {
       workspace_id: conn.workspace_id,
       connection_id: conn.id,
       conversation_id: conversationId,
-      provider: "pressone",
+      provider,
       provider_call_id: callSid,
       caller_number_e164: caller,
       business_number_e164: conn.business_number_e164,

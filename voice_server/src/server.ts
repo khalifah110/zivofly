@@ -1,12 +1,13 @@
 // Zivofly voice server: the AI answers every forwarded call first.
-// Flow: PressOne -> /pressone/incoming -> live audio over WebSocket -> speech to text
+// Flow: Telnyx (or PressOne) -> /calls/incoming -> live audio over WebSocket -> speech to text
 //       -> voice_ai -> text to speech -> back into the call.
 // When the AI is stuck it rings the business's second number (recorded, so the AI remembers it).
 import http from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
 import { config, call_defaults } from "./config.js";
 import { UtteranceDetector } from "./audio.js";
-import { dialOwner, isValidSignature, sayAndHangup, streamToAi, toE164 } from "./oneml.js";
+import { dialOwner, sayAndHangup, toE164 } from "./oneml.js";
+import { Telephony } from "./telephony.js";
 import { hear, normalizeLanguage, plotweaverTranscribe, speak, speakCached, type LanguageCode } from "./speech.js";
 import { line } from "./lines.js";
 import { askAgent } from "./brain.js";
@@ -15,26 +16,33 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import * as store from "./store.js";
 
 const XML = { "content-type": "text/xml; charset=utf-8", "cache-control": "no-store" };
-const wssBase = config.public_base_url.replace(/^http/, "ws");
+const telnyx = config.phone_provider === "telnyx";
+const phone = new Telephony({
+  name: config.phone_provider,
+  account_sid: telnyx ? config.telnyx_account_sid : config.pressone_account_sid,
+  api_key: telnyx ? config.telnyx_api_key : config.pressone_auth_token,
+  public_key: config.telnyx_public_key,
+  api_base: telnyx ? "https://api.telnyx.com" : config.pressone_api_base,
+  public_base_url: config.public_base_url,
+});
+const mediaUrl = `${config.public_base_url.replace(/^http/, "ws")}/calls/media`;
 
-async function readForm(req: http.IncomingMessage): Promise<Record<string, string>> {
+async function readBody(req: http.IncomingMessage): Promise<{ raw: string; form: Record<string, string> }> {
   let raw = "";
   for await (const chunk of req) {
     raw += chunk;
     if (raw.length > 100_000) throw new Error("Request too large");
   }
-  return Object.fromEntries(new URLSearchParams(raw));
-}
-
-function verified(req: http.IncomingMessage, form: Record<string, string>): boolean {
-  const url = `${config.public_base_url}${req.url ?? ""}`;
-  const signature = String(req.headers["x-twilio-signature"] ?? "");
-  return isValidSignature(config.pressone_auth_token, signature, url, form);
+  const type = String(req.headers["content-type"] ?? "");
+  const form = type.includes("json")
+    ? Object.fromEntries(Object.entries(JSON.parse(raw || "{}")).map(([k, v]) => [k, String(v)]))
+    : Object.fromEntries(new URLSearchParams(raw));
+  return { raw, form };
 }
 
 // Only PressOne, sent by our own incoming webhook, may open a live call session.
 function sessionToken(callSid: string, conversationId: string): string {
-  return createHmac("sha256", config.pressone_auth_token).update(`${callSid}|${conversationId}`).digest("hex");
+  return createHmac("sha256", config.supabase_secret_role_key).update(`${callSid}|${conversationId}`).digest("hex");
 }
 
 function validSessionToken(callSid: string, conversationId: string, token: string): boolean {
@@ -48,22 +56,9 @@ function ownerDial(conn: store.PhoneConnection, callSid: string, conversationId:
     ownerNumber: conn.settings.owner_second_number_e164!,
     callerId: conn.business_number_e164,
     ringSeconds: conn.settings.owner_ring_seconds,
-    actionUrl: `${config.public_base_url}/pressone/dial_done?call=${encodeURIComponent(callSid)}&conversation=${encodeURIComponent(conversationId)}`,
-    recordingCallbackUrl: `${config.public_base_url}/pressone/recording?conversation=${encodeURIComponent(conversationId)}`,
+    actionUrl: `${config.public_base_url}/calls/dial_done?call=${encodeURIComponent(callSid)}&conversation=${encodeURIComponent(conversationId)}`,
+    recordingCallbackUrl: `${config.public_base_url}/calls/recording?conversation=${encodeURIComponent(conversationId)}`,
   });
-}
-
-// Moves a live call to new OneML (used to ring the owner after the AI has spoken).
-async function redirectCall(callSid: string, oneml: string): Promise<void> {
-  const url = `${config.pressone_api_base}/2010-04-01/Accounts/${config.pressone_account_sid}/Calls/${callSid}.json`;
-  const auth = Buffer.from(`${config.pressone_account_sid}:${config.pressone_auth_token}`).toString("base64");
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { Authorization: `Basic ${auth}`, "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ Twiml: oneml }),
-    signal: AbortSignal.timeout(8000),
-  });
-  if (!response.ok) throw new Error(`Call redirect failed with HTTP ${response.status}`);
 }
 
 // ---------------------------------------------------------------- HTTP webhooks
@@ -78,11 +73,11 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method !== "POST") { res.writeHead(405); return res.end(); }
 
-    const form = await readForm(req);
-    if (!verified(req, form)) { res.writeHead(403); return res.end(); }
+    const { raw, form } = await readBody(req);
+    if (!phone.verify(req, raw, form)) { res.writeHead(403); return res.end(); }
 
     // 1. A call arrives on a Zivofly cloud number.
-    if (path === "/pressone/incoming") {
+    if (path === "/calls/incoming") {
       const caller = toE164(form.From);
       const cloudNumber = toE164(form.To);
       const conn = await store.findPhoneConnection(cloudNumber);
@@ -91,7 +86,7 @@ const server = http.createServer(async (req, res) => {
         return res.end(sayAndHangup("Sorry, this number is not available right now."));
       }
       const conversationId = await store.openConversation(conn, caller);
-      await store.startCall(conn, conversationId, form.CallSid, caller);
+      await store.startCall(conn, conversationId, form.CallSid, caller, phone.name);
       await open_call_count(conn.workspace_id, 1);
 
       // Caller spoke with the owner a few minutes ago (for example the call cut): reconnect them.
@@ -99,7 +94,7 @@ const server = http.createServer(async (req, res) => {
         await store.recentOwnerCall(conversationId, conn.settings.reconnect_window_minutes);
 
       res.writeHead(200, XML);
-      return res.end(streamToAi(`${wssBase}/pressone/media`, {
+      return res.end(phone.streamDoc(mediaUrl, {
         call_sid: form.CallSid,
         conversation_id: conversationId,
         cloud_number: cloudNumber,
@@ -109,7 +104,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     // 2. The owner's phone was rung. Did they answer?
-    if (path === "/pressone/dial_done") {
+    if (path === "/calls/dial_done") {
       const callSid = query.get("call") ?? form.CallSid;
       const conversationId = query.get("conversation") ?? "";
       const answered = form.DialCallStatus === "completed" || Number(form.DialCallDuration || 0) > 0;
@@ -134,7 +129,7 @@ const server = http.createServer(async (req, res) => {
         call_sid: callSid,
       });
       res.writeHead(200, XML);
-      return res.end(streamToAi(`${wssBase}/pressone/media`, {
+      return res.end(phone.streamDoc(mediaUrl, {
         call_sid: callSid,
         conversation_id: conversationId,
         cloud_number: conn.business_number_e164,
@@ -144,7 +139,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     // 3. The recording of the owner's talk is ready: turn it into text so the AI remembers it.
-    if (path === "/pressone/recording") {
+    if (path === "/calls/recording") {
       res.writeHead(204);
       res.end();
       const conversationId = query.get("conversation") ?? "";
@@ -155,7 +150,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     // 4. The call ended.
-    if (path === "/pressone/status") {
+    if (path === "/calls/status") {
       const call = await store.getCall(form.CallSid);
       if (call && call.status === "in_progress") {
         await store.updateCall(form.CallSid, {
@@ -184,12 +179,8 @@ const server = http.createServer(async (req, res) => {
 
 async function saveOwnerTalk(conversationId: string, recordingUrl: string, callSid: string): Promise<void> {
   if (!conversationId || !recordingUrl) return;
-  const auth = Buffer.from(`${config.pressone_account_sid}:${config.pressone_auth_token}`).toString("base64");
-  const audio = await fetch(recordingUrl.endsWith(".wav") ? recordingUrl : `${recordingUrl}.wav`, {
-    headers: { Authorization: `Basic ${auth}` },
-  });
-  if (!audio.ok) throw new Error(`Could not download recording (${audio.status})`);
-  const { text } = await plotweaverTranscribe(new Uint8Array(await audio.arrayBuffer()), 60000);
+  const audio = await phone.downloadRecording(recordingUrl);
+  const { text } = await plotweaverTranscribe(audio, 60000);
   if (!text) return;
   const call = await store.getCall(callSid);
   const conn = call ? await store.findPhoneConnection(call.business_number_e164) : null;
@@ -215,7 +206,7 @@ class CallSession {
   private pendingRedirect: string | null = null;
   private markCount = 0;
 
-  constructor(private readonly ws: WebSocket) {
+  constructor(private readonly ws: WebSocket, private readonly query: URLSearchParams) {
     ws.on("message", (data) => void this.onMessage(data.toString()).catch((e) =>
       console.error("Call session error", e instanceof Error ? e.message : e)));
   }
@@ -234,9 +225,9 @@ class CallSession {
   }
 
   private async onStart(msg: any): Promise<void> {
-    this.streamSid = msg.streamSid;
-    const params = msg.start?.customParameters ?? {};
-    this.callSid = params.call_sid ?? msg.start?.callSid ?? "";
+    const { streamId, params } = phone.parseStart(msg, this.query);
+    this.streamSid = streamId;
+    this.callSid = params.call_sid ?? "";
     this.conversationId = params.conversation_id ?? "";
     if (!validSessionToken(this.callSid, this.conversationId, params.token)) {
       this.ws.close();
@@ -318,18 +309,14 @@ class CallSession {
     const audio = fixed ? await speakCached(text, this.language, this.clonedVoice) : await speak(text, this.language, this.clonedVoice);
     this.speaking = true;
     for (let i = 0; i < audio.length; i += 160) { // 20 ms per frame
-      this.ws.send(JSON.stringify({
-        event: "media",
-        streamSid: this.streamSid,
-        media: { payload: Buffer.from(audio.subarray(i, i + 160)).toString("base64") },
-      }));
+      this.ws.send(phone.mediaMessage(this.streamSid, Buffer.from(audio.subarray(i, i + 160)).toString("base64")));
     }
     this.markCount += 1;
-    this.ws.send(JSON.stringify({ event: "mark", streamSid: this.streamSid, mark: { name: `said_${this.markCount}` } }));
+    this.ws.send(phone.markMessage(this.streamSid, `said_${this.markCount}`));
   }
 
   private stopSpeaking(): void {
-    this.ws.send(JSON.stringify({ event: "clear", streamSid: this.streamSid }));
+    this.ws.send(phone.clearMessage(this.streamSid));
     this.speaking = false;
   }
 
@@ -339,7 +326,8 @@ class CallSession {
     if (this.pendingRedirect) {
       const oneml = this.pendingRedirect;
       try {
-        await redirectCall(this.callSid, oneml);
+        await phone.redirect(this.callSid, oneml);
+        this.ws.close(); // the owner's phone takes over; stop the AI stream
       } catch (error) {
         console.error("Could not ring the owner", error instanceof Error ? error.message : error);
         this.pendingRedirect = null;
@@ -351,8 +339,9 @@ class CallSession {
 
 const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
 server.on("upgrade", (req, socket, head) => {
-  if ((req.url ?? "").split("?")[0] !== "/pressone/media") return socket.destroy();
-  wss.handleUpgrade(req, socket, head, (ws) => new CallSession(ws));
+  const url = new URL(req.url ?? "/", "http://local");
+  if (url.pathname !== "/calls/media") return socket.destroy();
+  wss.handleUpgrade(req, socket, head, (ws) => new CallSession(ws, url.searchParams));
 });
 
 server.listen(config.port, () => console.log(`zivofly_voice_server listening on ${config.port}`));
