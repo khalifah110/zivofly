@@ -9,7 +9,7 @@ const { PcmStreamToMulaw8k, mulawToPcm16le, pcm16ToMulaw } = await import("./aud
 
 test("Live setup asks for audio answers, transcripts and the business tools", () => {
   const m = liveSetupMessage({ instructions: "Be nice", ownerAvailable: true }) as any;
-  assert.equal(m.setup.model, "models/gemini-3.8-live");
+  assert.equal(m.setup.model, "models/gemini-live-1");
   assert.deepEqual(m.setup.generationConfig.responseModalities, ["AUDIO"]);
   assert.equal(m.setup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName, "Kore");
   assert.equal(m.setup.systemInstruction.parts[0].text, "Be nice");

@@ -10,7 +10,7 @@ This server does not touch WhatsApp, Instagram or Messenger.
 1. The business forwards its SIM to its Zivofly cloud number (Telnyx by default, PressOne Signals also works): dial `**21*` + cloud number + `#`.
 2. The phone provider calls `POST /calls/incoming`. We find the phone channel by the cloud number.
 3. Live audio comes over the WebSocket `/calls/media`.
-   - **Normal calls: Gemini Live** (`gemini-3.8-live`) listens, thinks and speaks in one step. The caller can interrupt it.
+   - **Normal calls: Gemini Live** (`gemini-live-1`, the model tested in AI Studio) listens, thinks and speaks in one step. The caller can interrupt it.
      It looks up business information through the `voice_ai` function (`search_business_info` tool) and can
      ring the owner (`transfer_to_owner` tool). Both sides are written down (Live transcripts) and saved, so the AI
      remembers the caller next time.
@@ -32,7 +32,7 @@ This server does not touch WhatsApp, Instagram or Messenger.
 | `pressone_account_sid`, `pressone_auth_token` | Only if `phone_provider` is `pressone` |
 | `gemini_api_key` | Google Gemini: Gemini Live and text to speech |
 | `voice_engine` (optional) | `live` (default) or `text` |
-| `gemini_live_model` (optional) | Default `gemini-3.8-live` |
+| `gemini_live_model` (optional) | Default `gemini-live-1` (the docs also name `gemini-3.8-live`) |
 | `gemini_live_voice` (optional) | Live voice name, default `Kore` (try `Fola` for a Nigerian voice) |
 | `gemini_tts_model` (optional) | Default `gemini-3.8-flash-tts` |
 | `gemini_tts_voice` (optional) | Gemini voice name, default `Kore` |

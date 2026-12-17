@@ -40,7 +40,7 @@ export const config = {
   //   "text": Gemini hears and writes the answer, then Gemini text to speech says it.
   // Calls with a cloned voice always use the text way, because Plotweaver needs the text.
   voice_engine: (read("voice_engine", false) || "live") === "text" ? "text" as const : "live" as const,
-  gemini_live_model: read("gemini_live_model", false) || "gemini-3.8-live",
+  gemini_live_model: read("gemini_live_model", false) || "gemini-live-1",
   gemini_live_voice: read("gemini_live_voice", false) || "Kore",
   gemini_live_url: read("gemini_live_url", false) ||
     "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent",
