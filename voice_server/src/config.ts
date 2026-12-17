@@ -35,6 +35,16 @@ export const config = {
   gemini_tts_model: read("gemini_tts_model", false) || "gemini-3.8-flash-tts",
   gemini_tts_voice: read("gemini_tts_voice", false) || "Kore",
 
+  // How normal calls (no cloned voice) are answered:
+  //   "live" (default): Gemini Live listens, thinks and speaks in one step (fast, can be interrupted).
+  //   "text": Gemini hears and writes the answer, then Gemini text to speech says it.
+  // Calls with a cloned voice always use the text way, because Plotweaver needs the text.
+  voice_engine: (read("voice_engine", false) || "live") === "text" ? "text" as const : "live" as const,
+  gemini_live_model: read("gemini_live_model", false) || "gemini-3.8-live",
+  gemini_live_voice: read("gemini_live_voice", false) || "Kore",
+  gemini_live_url: read("gemini_live_url", false) ||
+    "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent",
+
   // Plotweaver: ONLY for businesses that turn on voice cloning. Optional.
   plotweaver_api_key: read("plotweaver_api_key", false),
   plotweaver_api_base: read("plotweaver_api_base", false) || "https://api.plotweaver.app/v1",

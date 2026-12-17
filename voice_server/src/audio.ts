@@ -177,3 +177,52 @@ export function wavToMulaw8k(wav: Uint8Array): Uint8Array {
   }
   return out;
 }
+
+// Caller audio (8 kHz mu-law) as raw 16-bit little-endian PCM, for Gemini Live ("audio/pcm;rate=8000").
+export function mulawToPcm16le(mulaw: Uint8Array): Uint8Array {
+  const out = Buffer.alloc(mulaw.length * 2);
+  for (let i = 0; i < mulaw.length; i++) out.writeInt16LE(mulawToPcm16(mulaw[i]), i * 2);
+  return new Uint8Array(out);
+}
+
+// Gemini Live speaks raw 16-bit PCM at 24 kHz, sent in pieces. This turns the pieces into
+// 8 kHz mu-law for the phone, keeping any leftover bytes or samples for the next piece.
+export class PcmStreamToMulaw8k {
+  private leftoverByte: number | null = null;
+  private pending: number[] = [];
+  private readonly ratio: number;
+
+  constructor(sourceRate = 24000) {
+    this.ratio = sourceRate / 8000;
+    if (!Number.isInteger(this.ratio) || this.ratio < 1) throw new Error(`Unsupported sample rate ${sourceRate}`);
+  }
+
+  push(pcm: Uint8Array): Uint8Array {
+    let bytes = pcm;
+    if (this.leftoverByte !== null) {
+      bytes = new Uint8Array(pcm.length + 1);
+      bytes[0] = this.leftoverByte;
+      bytes.set(pcm, 1);
+      this.leftoverByte = null;
+    }
+    const sampleCount = Math.floor(bytes.length / 2);
+    if (bytes.length % 2) this.leftoverByte = bytes[bytes.length - 1];
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, sampleCount * 2);
+    for (let i = 0; i < sampleCount; i++) this.pending.push(dv.getInt16(i * 2, true));
+
+    const outLength = Math.floor(this.pending.length / this.ratio);
+    const out = new Uint8Array(outLength);
+    for (let i = 0; i < outLength; i++) {
+      let sum = 0;
+      for (let j = 0; j < this.ratio; j++) sum += this.pending[i * this.ratio + j];
+      out[i] = pcm16ToMulaw(sum / this.ratio);
+    }
+    this.pending = this.pending.slice(outLength * this.ratio);
+    return out;
+  }
+
+  reset(): void {
+    this.leftoverByte = null;
+    this.pending = [];
+  }
+}

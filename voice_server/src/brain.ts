@@ -70,3 +70,25 @@ export async function transcribeRecording(audio: Uint8Array, mimeType = "audio/w
   }, 90000);
   return String(body.text ?? "").trim();
 }
+
+// Gemini Live: the agent's instructions and the memory of this caller, read once when the call starts.
+export async function liveSetup(input: {
+  workspace_id: string;
+  agent_id: string;
+  conversation_id: string;
+  owner_available: boolean;
+}): Promise<{ instructions: string; history: string }> {
+  const body = await callVoiceAi({ action: "live_setup", ...input }, 10000);
+  return { instructions: String(body.instructions ?? ""), history: String(body.history ?? "") };
+}
+
+// Gemini Live: business information for one question (same knowledge as the chat agent).
+export async function searchKnowledge(input: {
+  workspace_id: string;
+  agent_id: string;
+  conversation_id: string;
+  query: string;
+}): Promise<string> {
+  const body = await callVoiceAi({ action: "knowledge", ...input }, 8000);
+  return String(body.text ?? "");
+}

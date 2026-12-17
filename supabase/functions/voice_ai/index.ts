@@ -7,6 +7,8 @@
 // Actions:
 //   "turn"       caller audio -> { heard, language, answer, transfer_to_owner, transfer_reason }
 //   "transcribe" a call recording -> { text }   (the owner's talk, so the AI remembers it)
+//   "live_setup" -> { instructions, history }    (Gemini Live: the agent's instructions and memory of this caller)
+//   "knowledge"  a question -> { text }          (Gemini Live: business information for one question)
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const DEFAULT_MODEL = "gemini-3.1-flash-lite";
@@ -70,6 +72,82 @@ async function embed(openaiKey: string, text: string): Promise<number[] | null> 
   return result.data?.[0]?.embedding ?? null;
 }
 
+// Memory: the last messages with this caller, from this call and earlier calls.
+async function loadMemory(admin: any, conversationId: string): Promise<{ contents: any[]; notes: string[] }> {
+  const { data: past } = await admin
+    .from("messages")
+    .select("sender_type, content, created_at")
+    .eq("conversation_id", conversationId)
+    .order("created_at", { ascending: false })
+    .limit(20);
+  const contents: any[] = [];
+  const notes: string[] = [];
+  for (const m of (past ?? []).reverse()) {
+    if (!m.content) continue;
+    if (m.sender_type === "system") { notes.push(`${m.created_at}: ${m.content}`); continue; }
+    const role = m.sender_type === "customer" ? "user" : "model";
+    const last = contents.at(-1);
+    if (last && last.role === role) last.parts.push({ text: m.content });
+    else contents.push({ role, parts: [{ text: m.content }] });
+  }
+  return { contents, notes };
+}
+
+// Business knowledge: the same saved chunks the chat agent uses.
+async function findKnowledge(admin: any, workspaceId: string, agentId: string, question: string): Promise<string> {
+  const queryEmbedding = await embed(env("gpt_api"), question);
+  if (!queryEmbedding) return "";
+  const { data: chunks } = await admin.rpc("match_knowledge_chunks", {
+    p_workspace_id: workspaceId,
+    p_agent_id: agentId,
+    p_query_embedding: queryEmbedding,
+    p_match_count: 6,
+  });
+  return (chunks ?? []).map((x: any) => x.content).join("\n\n---\n\n");
+}
+
+async function loadLearned(admin: any, workspaceId: string, agentId: string): Promise<string> {
+  const { data: learned } = await admin
+    .from("ai_learned_answers")
+    .select("question, answer")
+    .eq("workspace_id", workspaceId)
+    .eq("agent_id", agentId)
+    .eq("is_active", true)
+    .limit(20);
+  return (learned ?? []).map((x: any) => `Q: ${x.question}\nA: ${x.answer}`).join("\n\n");
+}
+
+function buildInstructions(input: {
+  agent: { name: string; role_prompt: string | null; tone: string | null };
+  languageRule: string;
+  ownerAvailable: boolean;
+  notes: string[];
+  knowledge: string;
+  learnedText: string;
+  live: boolean;
+}): string {
+  const { agent, ownerAvailable } = input;
+  return [
+    agent.role_prompt?.trim() || "You are the business's customer service representative.",
+    `Your name is ${agent.name}. Tone: ${agent.tone || "friendly"}.`,
+    "You are speaking on a PHONE CALL. Your words are heard, not read.",
+    input.languageRule,
+    "Keep each answer to one or two short sentences, then let the caller speak. No lists, no symbols, no web links, no emojis.",
+    "Speak like an experienced staff member who knows the business. State facts directly in 'we' form. Example: 'We give a refund only when the item is returned within 5 days of delivery.'",
+    "Never mention policies, documents, a knowledge base, files, searching or checking. Never say you are an AI.",
+    input.live
+      ? "Before you answer any question about the business (prices, products, stock, delivery, opening hours, rules, bank details), call search_business_info with the question. Never invent prices, rules, stock or facts it does not give you."
+      : "Never invent prices, rules, stock or facts that are not in the business information below.",
+    "Payments: customers pay by bank transfer. Give bank details only if they are in the business information. Ask the customer to send the receipt to the business's WhatsApp. NEVER say a payment is received or confirmed; say the team will confirm it shortly.",
+    ownerAvailable
+      ? "If the business information does not answer the question, or the caller asks for a person, or the caller is upset, call the transfer_to_owner function instead of guessing."
+      : "If the business information does not answer the question, or the caller asks for a person, say a colleague will call them back and ask for their message.",
+    input.notes.length ? `NOTES FROM EARLIER CALLS WITH THIS CALLER:\n${input.notes.join("\n")}` : "",
+    input.live ? "" : (input.knowledge ? `BUSINESS INFORMATION:\n${input.knowledge}` : "No business information matched this question."),
+    input.learnedText ? `OWNER-APPROVED ANSWERS:\n${input.learnedText}` : "",
+  ].filter(Boolean).join("\n\n");
+}
+
 Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ success: false, error: "Method not allowed." }, 405);
 
@@ -86,7 +164,8 @@ Deno.serve(async (req) => {
     const body = await req.json();
     const audio = String(body.audio_base64 ?? "");
     const mimeType = String(body.audio_mime_type ?? "audio/wav");
-    if (!audio) return json({ success: false, error: "audio_base64 is required." }, 400);
+    const needsAudio = body.action === "transcribe" || !body.action || body.action === "turn";
+    if (needsAudio && !audio) return json({ success: false, error: "audio_base64 is required." }, 400);
     if (audio.length > 18_000_000) return json({ success: false, error: "Audio is too long." }, 413);
 
     // ---------------------------------------------------- transcribe a recording
@@ -133,6 +212,33 @@ Deno.serve(async (req) => {
       .maybeSingle();
     if (!conversation) return json({ success: false, error: "Call conversation not found." }, 404);
 
+    // ---------------------------------------------------- Gemini Live: business info for one question
+    if (body.action === "knowledge") {
+      const question = String(body.query ?? "").trim().slice(0, 1000);
+      if (!question) return json({ success: true, text: "" });
+      const text = await findKnowledge(admin, workspaceId, agentId, question);
+      return json({ success: true, text: text || "No business information found for this question." });
+    }
+
+    // ---------------------------------------------------- Gemini Live: instructions + memory of this caller
+    if (body.action === "live_setup") {
+      const memory = await loadMemory(admin, conversationId);
+      const learnedText = await loadLearned(admin, workspaceId, agentId);
+      const instructions = buildInstructions({
+        agent,
+        languageRule: "Answer in the language the caller is using: English, Nigerian Pidgin, Hausa, Yoruba or Igbo. If they switch or mix, follow them.",
+        ownerAvailable,
+        notes: memory.notes,
+        knowledge: "",
+        learnedText,
+        live: true,
+      });
+      const history = memory.contents
+        .map((c: any) => `${c.role === "user" ? "Customer" : "You"}: ${c.parts.map((p: any) => p.text).join(" ")}`)
+        .join("\n");
+      return json({ success: true, instructions, history });
+    }
+
     // Step 1: hear. Gemini writes down what the caller said and names the language.
     const heardResult = await gemini(model, geminiKey, {
       contents: [{
@@ -162,64 +268,22 @@ Deno.serve(async (req) => {
       return json({ success: true, heard: "", language, answer: "", transfer_to_owner: false, transfer_reason: null });
     }
 
-    // Memory: the last messages with this caller, from this call and earlier calls.
-    const { data: past } = await admin
-      .from("messages")
-      .select("sender_type, content, created_at")
-      .eq("conversation_id", conversationId)
-      .order("created_at", { ascending: false })
-      .limit(20);
-    const contents: any[] = [];
-    const notes: string[] = [];
-    for (const m of (past ?? []).reverse()) {
-      if (!m.content) continue;
-      if (m.sender_type === "system") { notes.push(`${m.created_at}: ${m.content}`); continue; }
-      const role = m.sender_type === "customer" ? "user" : "model";
-      const last = contents.at(-1);
-      if (last && last.role === role) last.parts.push({ text: m.content });
-      else contents.push({ role, parts: [{ text: m.content }] });
-    }
+    const memory = await loadMemory(admin, conversationId);
+    const contents = memory.contents;
     if (contents.at(-1)?.role === "user") contents.at(-1).parts.push({ text: transcript });
     else contents.push({ role: "user", parts: [{ text: transcript }] });
 
-    // Business knowledge: the same saved chunks and approved answers the chat agent uses.
-    const queryEmbedding = await embed(env("gpt_api"), transcript);
-    let knowledge = "";
-    if (queryEmbedding) {
-      const { data: chunks } = await admin.rpc("match_knowledge_chunks", {
-        p_workspace_id: workspaceId,
-        p_agent_id: agentId,
-        p_query_embedding: queryEmbedding,
-        p_match_count: 6,
-      });
-      knowledge = (chunks ?? []).map((x: any) => x.content).join("\n\n---\n\n");
-    }
-    const { data: learned } = await admin
-      .from("ai_learned_answers")
-      .select("question, answer")
-      .eq("workspace_id", workspaceId)
-      .eq("agent_id", agentId)
-      .eq("is_active", true)
-      .limit(20);
-    const learnedText = (learned ?? []).map((x: any) => `Q: ${x.question}\nA: ${x.answer}`).join("\n\n");
-
-    const instructions = [
-      agent.role_prompt?.trim() || "You are the business's customer service representative.",
-      `Your name is ${agent.name}. Tone: ${agent.tone || "friendly"}.`,
-      "You are speaking on a PHONE CALL. Your words are read aloud.",
-      `Answer in ${LANGUAGES[language]}, the language the caller is using now.`,
-      "Keep each answer to one or two short sentences, then let the caller speak. No lists, no symbols, no web links, no emojis.",
-      "Speak like an experienced staff member who knows the business. State facts directly in 'we' form. Example: 'We give a refund only when the item is returned within 5 days of delivery.'",
-      "Never mention policies, documents, a knowledge base, files, searching or checking. Never say you are an AI.",
-      "Never invent prices, rules, stock or facts that are not in the business information below.",
-      "Payments: customers pay by bank transfer. Give bank details only if they are in the business information. Ask the customer to send the receipt to the business's WhatsApp. NEVER say a payment is received or confirmed; say the team will confirm it shortly.",
-      ownerAvailable
-        ? "If the business information does not answer the question, or the caller asks for a person, or the caller is upset, call the transfer_to_owner function instead of guessing."
-        : "If the business information does not answer the question, or the caller asks for a person, say a colleague will call them back and ask for their message.",
-      notes.length ? `NOTES FROM EARLIER CALLS WITH THIS CALLER:\n${notes.join("\n")}` : "",
-      knowledge ? `BUSINESS INFORMATION:\n${knowledge}` : "No business information matched this question.",
-      learnedText ? `OWNER-APPROVED ANSWERS:\n${learnedText}` : "",
-    ].filter(Boolean).join("\n\n");
+    const knowledge = await findKnowledge(admin, workspaceId, agentId, transcript);
+    const learnedText = await loadLearned(admin, workspaceId, agentId);
+    const instructions = buildInstructions({
+      agent,
+      languageRule: `Answer in ${LANGUAGES[language]}, the language the caller is using now.`,
+      ownerAvailable,
+      notes: memory.notes,
+      knowledge,
+      learnedText,
+      live: false,
+    });
 
     // Step 2: think and write the answer.
     const answerResult = await gemini(model, geminiKey, {

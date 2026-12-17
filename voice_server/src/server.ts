@@ -1,16 +1,18 @@
 // Zivofly voice server: the AI answers every forwarded call first.
-// Flow: Telnyx (or PressOne) -> /calls/incoming -> live audio over WebSocket -> speech to text
-//       -> voice_ai -> text to speech -> back into the call.
+// Flow: Telnyx (or PressOne) -> /calls/incoming -> live audio over WebSocket ->
+//   normal calls: Gemini Live listens, thinks and speaks (business info through the voice_ai function);
+//   cloned voice (or voice_engine=text, or Live down): voice_ai hears and writes -> text to speech.
 // When the AI is stuck it rings the business's second number (recorded, so the AI remembers it).
 import http from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
 import { config, call_defaults } from "./config.js";
-import { UtteranceDetector } from "./audio.js";
+import { UtteranceDetector, mulawToPcm16le, PcmStreamToMulaw8k } from "./audio.js";
 import { dialOwner, sayAndHangup, toE164 } from "./oneml.js";
 import { Telephony } from "./telephony.js";
 import { normalizeLanguage, speak, speakCached, type LanguageCode } from "./speech.js";
 import { line } from "./lines.js";
-import { askAgent, transcribeRecording } from "./brain.js";
+import { askAgent, transcribeRecording, liveSetup, searchKnowledge } from "./brain.js";
+import { GeminiLive, liveSetupMessage, type FunctionCall } from "./live.js";
 import { open_call_count } from "./cache.js";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import * as store from "./store.js";
@@ -205,10 +207,14 @@ class CallSession {
   private thinking = false;
   private pendingRedirect: string | null = null;
   private markCount = 0;
+  private live: GeminiLive | null = null;
+  private liveOut = new PcmStreamToMulaw8k(24000);
+  private liveUsage: unknown = null;
 
   constructor(private readonly ws: WebSocket, private readonly query: URLSearchParams) {
     ws.on("message", (data) => void this.onMessage(data.toString()).catch((e) =>
       console.error("Call session error", e instanceof Error ? e.message : e)));
+    ws.on("close", () => void this.endLive());
   }
 
   private get clonedVoice(): string | null {
@@ -241,15 +247,125 @@ class CallSession {
       this.pendingRedirect = ownerDial(this.conn, this.callSid, this.conversationId);
       return this.say(line("welcome_back", this.language), true);
     }
-    if (params.mode === "owner_busy") {
-      return this.say(line("owner_busy", this.language), true);
-    }
     const greeting = this.conn.settings.greeting ?? line("greeting", this.language);
+    const opening = params.mode === "owner_busy"
+      ? `The business owner did not answer the phone. Tell the caller, in their language, that the owner is busy right now, then take their message and say the owner will call them back. You can start with: "${line("owner_busy", this.language)}"`
+      : `The call has just started. Greet the caller now. Say exactly: "${this.conn.settings.recording_notice} ${greeting}"`;
+
+    // Normal calls: Gemini Live. If it can't start, the call goes on the text way, so the caller is still answered.
+    if (config.voice_engine === "live" && !this.clonedVoice) {
+      try {
+        await this.startLive(params.mode === "owner_busy" ? false : Boolean(this.conn.settings.owner_second_number_e164), opening);
+        return;
+      } catch (error) {
+        console.error("Gemini Live could not start, using the text way", error instanceof Error ? error.message : error);
+        this.live = null;
+      }
+    }
+    if (params.mode === "owner_busy") return this.say(line("owner_busy", this.language), true);
     await this.say(`${this.conn.settings.recording_notice} ${greeting}`, true);
+  }
+
+  // ------------------------------------------------ Gemini Live (listen, think and speak in one model)
+
+  private async startLive(ownerAvailable: boolean, opening: string): Promise<void> {
+    const conn = this.conn!;
+    const setup = await liveSetup({
+      workspace_id: conn.workspace_id,
+      agent_id: conn.agent_id,
+      conversation_id: this.conversationId,
+      owner_available: ownerAvailable,
+    });
+    const instructions = setup.history
+      ? `${setup.instructions}\n\nEARLIER TALK WITH THIS CALLER (continue from here if it fits):\n${setup.history}`
+      : setup.instructions;
+    const live = new GeminiLive({
+      onAudio: (pcm) => this.playLiveAudio(pcm),
+      onInterrupted: () => { this.liveOut.reset(); if (this.speaking) this.stopSpeaking(); },
+      onTurnComplete: (heard, said) => void this.onLiveTurn(heard, said).catch((e) =>
+        console.error("Saving live turn failed", e instanceof Error ? e.message : e)),
+      onToolCall: (calls) => void this.onLiveTools(calls).catch((e) =>
+        console.error("Live tool failed", e instanceof Error ? e.message : e)),
+      onClose: (reason) => {
+        console.warn("Gemini Live closed during the call, switching to the text way:", reason);
+        this.live = null;
+      },
+      onUsage: (usage) => { this.liveUsage = usage; },
+    });
+    await live.connect(liveSetupMessage({ instructions, ownerAvailable }));
+    this.live = live;
+    live.sendText(opening);
+  }
+
+  private playLiveAudio(pcm24k: Uint8Array): void {
+    if (this.ws.readyState !== WebSocket.OPEN) return;
+    const audio = this.liveOut.push(pcm24k);
+    if (!audio.length) return;
+    this.speaking = true;
+    for (let i = 0; i < audio.length; i += 160) {
+      this.ws.send(phone.mediaMessage(this.streamSid, Buffer.from(audio.subarray(i, i + 160)).toString("base64")));
+    }
+  }
+
+  private async onLiveTurn(heard: string, said: string): Promise<void> {
+    // The mark tells us when the caller has heard the whole answer (then a pending transfer can ring the owner).
+    if (this.ws.readyState === WebSocket.OPEN) {
+      this.markCount += 1;
+      this.ws.send(phone.markMessage(this.streamSid, `said_${this.markCount}`));
+    }
+    if (!this.conn) return;
+    if (heard) await store.saveMessage(this.conn, this.conversationId, "customer", heard, { call_sid: this.callSid, engine: "gemini_live" });
+    if (said) await store.saveMessage(this.conn, this.conversationId, "agent", said, { call_sid: this.callSid, engine: "gemini_live", ai_generated: true });
+  }
+
+  private async onLiveTools(calls: FunctionCall[]): Promise<void> {
+    const conn = this.conn;
+    if (!conn || !this.live) return;
+    const responses: Array<{ id: string; name: string; result: string }> = [];
+    for (const call of calls) {
+      if (call.name === "search_business_info") {
+        const text = await searchKnowledge({
+          workspace_id: conn.workspace_id,
+          agent_id: conn.agent_id,
+          conversation_id: this.conversationId,
+          query: String(call.args.query ?? ""),
+        }).catch(() => "");
+        responses.push({ id: call.id, name: call.name, result: text || "No business information found for this question." });
+      } else if (call.name === "transfer_to_owner") {
+        const reason = String(call.args.reason ?? "") || "agent could not answer";
+        if (conn.settings.owner_second_number_e164) {
+          await store.saveMessage(conn, this.conversationId, "system", `Call forwarded to the owner: ${reason}`, { call_sid: this.callSid });
+          await store.updateCall(this.callSid, { transfer_reason: reason });
+          this.pendingRedirect = ownerDial(conn, this.callSid, this.conversationId);
+          responses.push({ id: call.id, name: call.name, result: "Connecting now. In one short sentence, tell the caller to hold while you connect them to the owner. Then stop talking." });
+        } else {
+          await store.setHandoff(this.conversationId, "needs_human", reason);
+          await store.notifyOwner(conn, "A caller needs you", reason, { conversation_id: this.conversationId });
+          responses.push({ id: call.id, name: call.name, result: "Nobody can come to the phone now. Take the caller's message and say the owner will call them back." });
+        }
+      } else {
+        responses.push({ id: call.id, name: call.name, result: "Unknown function." });
+      }
+    }
+    this.live?.sendToolResponse(responses);
+  }
+
+  private async endLive(): Promise<void> {
+    const live = this.live;
+    this.live = null;
+    live?.close();
+    if (!this.liveUsage || !this.callSid) return;
+    try {
+      const call = await store.getCall(this.callSid);
+      await store.updateCall(this.callSid, { metadata: { ...(call?.metadata ?? {}), gemini_live_usage: this.liveUsage } });
+    } catch (error) {
+      console.error("Saving live usage failed", error instanceof Error ? error.message : error);
+    }
   }
 
   private async onAudio(chunk: Uint8Array): Promise<void> {
     if (this.pendingRedirect) return; // about to ring the owner, ignore audio
+    if (this.live) return this.live.sendAudio(mulawToPcm16le(chunk)); // Gemini Live hears it and decides when to answer
     const { started, utterance } = this.detector.push(chunk);
     if (started && this.speaking) this.stopSpeaking(); // caller interrupts the agent
     if (utterance && !this.thinking) await this.onUtterance(utterance);
@@ -323,6 +439,7 @@ class CallSession {
       const oneml = this.pendingRedirect;
       try {
         await phone.redirect(this.callSid, oneml);
+        await this.endLive();
         this.ws.close(); // the owner's phone takes over; stop the AI stream
       } catch (error) {
         console.error("Could not ring the owner", error instanceof Error ? error.message : error);
