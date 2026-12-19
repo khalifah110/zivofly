@@ -1,4 +1,4 @@
-import React, { useState, useId, useMemo } from 'react';
+import React, { useState, useId, useMemo, useEffect, useCallback } from 'react';
 import {
   Coins,
   Zap,
@@ -36,6 +36,23 @@ import {
   Filter,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { supabase } from '../lib/supabaseClient';
+import { getOrCreateUserWorkspace } from '../lib/supabaseService';
+
+type PayCurrency = 'NGN' | 'USD';
+
+// Live prices from the database (billing_package_prices). Minor units: US cents, naira kobo.
+interface LivePrice {
+  usd_minor: number;
+  ngn_minor: number;
+  base_tokens: number;
+  bonus_tokens: number;
+}
+
+const formatMoney = (minor: number, currency: PayCurrency): string =>
+  currency === 'NGN'
+    ? `₦${Math.round(minor / 100).toLocaleString('en-NG')}`
+    : `$${(minor / 100).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
 
 // ==========================================
 // TYPES & PLATFORM ECONOMICS CONSTANTS
@@ -132,7 +149,7 @@ const PREPACKAGED_BUNDLES: TokenPackage[] = [
       '20,000 Zivofly Tokens',
       '~1,330 WhatsApp Standard replies',
       'Or ~100 live voice call minutes',
-      'Instant Stripe activation with zero lock-in',
+      'Instant activation with zero lock-in',
     ],
     equivalentMetrics: {
       whatsappReplies: 1330,
@@ -340,6 +357,7 @@ export const BillingTokensPage: React.FC = () => {
     price: number;
     bonusPercent?: number;
     isCustom?: boolean;
+    packageKey?: string;
   } | null>(null);
   const [isProcessingStripe, setIsProcessingStripe] = useState<boolean>(false);
 
@@ -348,6 +366,12 @@ export const BillingTokensPage: React.FC = () => {
   const [ledgerFilter, setLedgerFilter] = useState<string>('all');
   const [ledgerSearch, setLedgerSearch] = useState<string>('');
   const [visibleLedgerCount, setVisibleLedgerCount] = useState<number>(6);
+
+  // Live billing data
+  const [workspaceId, setWorkspaceId] = useState<string | null>(null);
+  const [payCurrency, setPayCurrency] = useState<PayCurrency>('NGN');
+  const [livePrices, setLivePrices] = useState<Record<string, LivePrice>>({});
+  const [ngnRate, setNgnRate] = useState<number | null>(null);
 
   // Search filter for rates card
   const [ratesSearchQuery, setRatesSearchQuery] = useState<string>('');
@@ -452,6 +476,115 @@ export const BillingTokensPage: React.FC = () => {
     );
   }, [ratesSearchQuery]);
 
+  // Price of a package (or a custom dollar amount) in the chosen currency.
+  const priceLabel = (packageKey: string | undefined, usdPrice: number): string => {
+    const live = packageKey ? livePrices[packageKey] : undefined;
+    if (payCurrency === 'USD') return formatMoney(live ? live.usd_minor : usdPrice * 100, 'USD');
+    if (live) return formatMoney(live.ngn_minor, 'NGN');
+    if (!ngnRate) return '…';
+    const kobo = Math.ceil((usdPrice * 100 * ngnRate) / 50000) * 50000;
+    return formatMoney(kobo, 'NGN');
+  };
+
+  const loadBilling = useCallback(async () => {
+    if (!supabase) return;
+    try {
+      const { data: auth } = await supabase.auth.getUser();
+      if (!auth.user) return;
+      const wsId = await getOrCreateUserWorkspace(auth.user.id, auth.user.email ?? undefined);
+      setWorkspaceId(wsId);
+
+      const [{ data: wallet }, { data: ledger }, { data: prices }] = await Promise.all([
+        supabase.from('token_wallets').select('balance_tokens').eq('workspace_id', wsId).maybeSingle(),
+        supabase
+          .from('token_ledger')
+          .select('id, created_at, transaction_type, amount_tokens, description, action_key, metadata')
+          .eq('workspace_id', wsId)
+          .order('created_at', { ascending: false })
+          .limit(100),
+        supabase.rpc('billing_package_prices'),
+      ]);
+
+      setTokenBalance(Number(wallet?.balance_tokens ?? 0));
+
+      const priceMap: Record<string, LivePrice> = {};
+      for (const p of (prices as any[]) ?? []) {
+        priceMap[p.package_key] = {
+          usd_minor: Number(p.usd_minor),
+          ngn_minor: Number(p.ngn_minor),
+          base_tokens: Number(p.base_tokens),
+          bonus_tokens: Number(p.bonus_tokens),
+        };
+        if (p.ngn_rate) setNgnRate(Number(p.ngn_rate));
+      }
+      setLivePrices(priceMap);
+
+      setLedgerTransactions(
+        ((ledger as any[]) ?? []).map((row) => {
+          const meta = row.metadata ?? {};
+          const action = String(row.action_key ?? '');
+          const channel: LedgerTransaction['channel'] =
+            row.transaction_type === 'topup' || row.transaction_type === 'bonus'
+              ? 'topup'
+              : action.includes('whatsapp')
+              ? 'whatsapp'
+              : action.includes('voice') || action.includes('call')
+              ? 'voice'
+              : action.includes('instagram')
+              ? 'instagram'
+              : action.includes('messenger')
+              ? 'messenger'
+              : action.includes('knowledge') || action.includes('rag')
+              ? 'rag'
+              : 'crm';
+          const paid =
+            meta.amount_minor && meta.currency
+              ? formatMoney(Number(meta.amount_minor), String(meta.currency).toUpperCase() as PayCurrency)
+              : '';
+          return {
+            id: row.id,
+            timestamp: new Date(row.created_at).toLocaleString(),
+            channel,
+            actionDescription: row.description || row.transaction_type,
+            targetCustomer: channel === 'topup' ? (paid ? `Paid ${paid}` : 'Top-up') : action || 'Usage',
+            tokens: Number(row.amount_tokens),
+            costUsd: `$${(Math.abs(Number(row.amount_tokens)) / 1000).toFixed(2)}`,
+          };
+        })
+      );
+    } catch (error) {
+      console.error('Could not load billing data', error);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadBilling();
+  }, [loadBilling]);
+
+  // Back from Paystack: confirm the payment and refresh the balance.
+  useEffect(() => {
+    if (!supabase) return;
+    const params = new URLSearchParams(window.location.search);
+    const reference = params.get('reference') || params.get('trxref');
+    if (!reference) return;
+    params.delete('reference');
+    params.delete('trxref');
+    const query = params.toString();
+    window.history.replaceState({}, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
+    (async () => {
+      const toastId = toast.loading('Confirming your payment…');
+      const { data, error } = await supabase.functions.invoke('billing_verify', { body: { reference } });
+      if (error || !data?.success) {
+        toast.error('We could not confirm this payment yet. If you were charged, your credits will appear shortly.', { id: toastId });
+      } else if (data.status === 'paid') {
+        toast.success(`Payment received. Your balance is now ${Number(data.balance_tokens ?? 0).toLocaleString()} tokens.`, { id: toastId });
+      } else {
+        toast.error(`Payment not completed (${data.status}).`, { id: toastId });
+      }
+      void loadBilling();
+    })();
+  }, [loadBilling]);
+
   // Toggle Auto-Recharge
   const handleToggleAutoRecharge = () => {
     const next = !autoRechargeEnabled;
@@ -480,11 +613,32 @@ export const BillingTokensPage: React.FC = () => {
     }, 400);
   };
 
-  // Trigger Stripe Payment Simulation
-  const handleConfirmPayment = () => {
-    if (!selectedBundleForCheckout) return;
-    toast.info('Stripe payments coming soon!');
-    setSelectedBundleForCheckout(null);
+  // Start a Paystack payment and go to Paystack's secure page.
+  const handleConfirmPayment = async () => {
+    if (!selectedBundleForCheckout || !supabase) return;
+    if (!workspaceId) {
+      toast.error('Your workspace is still loading. Please try again.');
+      return;
+    }
+    setIsProcessingStripe(true);
+    try {
+      const body: Record<string, unknown> = {
+        workspace_id: workspaceId,
+        currency: payCurrency,
+        callback_url: window.location.href.split('?')[0].split('#')[0] + window.location.hash,
+      };
+      if (selectedBundleForCheckout.isCustom) body.custom_usd = selectedBundleForCheckout.price;
+      else body.package_key = selectedBundleForCheckout.packageKey;
+      const { data, error } = await supabase.functions.invoke('billing_checkout', { body });
+      if (error || !data?.success || !data.authorization_url) {
+        const message = data?.error || (error as any)?.context?.error || 'Could not start the payment.';
+        throw new Error(message);
+      }
+      window.location.href = data.authorization_url;
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not start the payment.');
+      setIsProcessingStripe(false);
+    }
   };
 
   return (
@@ -568,6 +722,7 @@ export const BillingTokensPage: React.FC = () => {
             onClick={() => {
               const growthBundle = PREPACKAGED_BUNDLES[1];
               setSelectedBundleForCheckout({
+                packageKey: growthBundle.id,
                 name: growthBundle.name,
                 tokens: growthBundle.totalTokens,
                 price: growthBundle.price,
@@ -577,7 +732,7 @@ export const BillingTokensPage: React.FC = () => {
             className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white px-4 py-2 text-xs font-semibold shrink-0 cursor-pointer shadow-xs"
           >
             <Zap className="size-3.5" />
-            <span>Instant Top-Up $50 (+10% Bonus)</span>
+            <span>Instant Top-Up {priceLabel('growth', 50)} (+10% Bonus)</span>
           </button>
         </div>
       )}
@@ -703,7 +858,7 @@ export const BillingTokensPage: React.FC = () => {
                 <div className="flex items-center gap-4 flex-wrap">
                   <span className="inline-flex items-center gap-1.5">
                     <ShieldCheck className="size-3.5 text-emerald-600" />
-                    <span>Stripe Vault Certified</span>
+                    <span>Secured by Paystack</span>
                   </span>
                   <span className="inline-flex items-center gap-1.5">
                     <Clock className="size-3.5 text-muted-foreground" />
@@ -853,14 +1008,14 @@ export const BillingTokensPage: React.FC = () => {
                     <div className="flex items-center justify-between gap-2 pt-2 border-t border-border">
                       <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground font-mono">
                         <CreditCard className="size-3.5 text-foreground" />
-                        <span>Visa •••• 4242</span>
+                        <span>Card saved on your next Paystack payment</span>
                       </div>
 
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
                           onClick={() => {
-                            toast.info('Opening Stripe Customer Portal to update card details…');
+                            toast.info('Saved cards and auto-recharge are coming soon.');
                           }}
                           className="px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-accent rounded-lg border border-border transition-colors cursor-pointer"
                         >
@@ -897,8 +1052,8 @@ export const BillingTokensPage: React.FC = () => {
               </div>
 
               <div className="text-[11px] text-muted-foreground flex items-center justify-between pt-1 border-t border-border">
-                <span>Billed via Stripe Billing</span>
-                <span className="font-mono text-[10px] text-muted-foreground">ID: cus_89104829</span>
+                <span>Payments by Paystack</span>
+                <span className="font-mono text-[10px] text-muted-foreground">{payCurrency === 'NGN' && ngnRate ? `$1 = ₦${Math.round(ngnRate).toLocaleString()}` : ''}</span>
               </div>
             </div>
           </div>
@@ -912,6 +1067,20 @@ export const BillingTokensPage: React.FC = () => {
               <p className="text-xs text-muted-foreground">
                 Choose a pre-packaged tier with graduated volume bonuses. Credits apply instantly.
               </p>
+              <div className="mt-3 inline-flex items-center gap-1 rounded-xl border border-border bg-muted/40 p-1">
+                {(['NGN', 'USD'] as PayCurrency[]).map((cur) => (
+                  <button
+                    key={cur}
+                    type="button"
+                    onClick={() => setPayCurrency(cur)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                      payCurrency === cur ? 'bg-card text-foreground shadow-2xs border border-border' : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    {cur === 'NGN' ? 'Pay in Naira (₦)' : 'Pay in Dollars ($)'}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
@@ -967,9 +1136,9 @@ export const BillingTokensPage: React.FC = () => {
                         <div className="pt-2 border-t border-border">
                           <div className="flex items-baseline gap-1.5">
                             <span className="text-3xl font-extrabold text-foreground font-mono">
-                              ${pkg.price}
+                              {priceLabel(pkg.id, pkg.price)}
                             </span>
-                            <span className="text-xs text-muted-foreground font-medium">USD one-time</span>
+                            <span className="text-xs text-muted-foreground font-medium">{payCurrency} one-time</span>
                           </div>
 
                           <div className="mt-1 flex items-center justify-between flex-wrap gap-1">
@@ -1011,6 +1180,7 @@ export const BillingTokensPage: React.FC = () => {
                           type="button"
                           onClick={() => {
                             setSelectedBundleForCheckout({
+                              packageKey: pkg.id,
                               name: pkg.name,
                               tokens: pkg.totalTokens,
                               price: pkg.price,
@@ -1024,7 +1194,7 @@ export const BillingTokensPage: React.FC = () => {
                           }`}
                         >
                           <CreditCard className="size-3.5" />
-                          <span>Buy with Stripe (${pkg.price})</span>
+                          <span>Buy with Paystack ({priceLabel(pkg.id, pkg.price)})</span>
                         </button>
                       </div>
                     </div>
@@ -1147,7 +1317,7 @@ export const BillingTokensPage: React.FC = () => {
                   className="w-full mt-2 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white font-semibold text-xs transition-colors flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
                 >
                   <CreditCard className="size-3.5" />
-                  <span>Buy with Stripe (${customDollarAmount})</span>
+                  <span>Buy with Paystack ({priceLabel(undefined, customDollarAmount)})</span>
                 </button>
               </div>
             </div>
@@ -1681,7 +1851,7 @@ export const BillingTokensPage: React.FC = () => {
                   <div className="flex items-center justify-between">
                     <span className="text-muted-foreground">Included Allocation:</span>
                     <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-400">
-                      {estimatorCalculations.recommendedBundle.totalTokens.toLocaleString()} Tokens (${estimatorCalculations.recommendedBundle.price})
+                      {estimatorCalculations.recommendedBundle.totalTokens.toLocaleString()} Tokens ({priceLabel(estimatorCalculations.recommendedBundle.id, estimatorCalculations.recommendedBundle.price)})
                     </span>
                   </div>
                 </div>
@@ -1691,6 +1861,7 @@ export const BillingTokensPage: React.FC = () => {
                   onClick={() => {
                     const b = estimatorCalculations.recommendedBundle;
                     setSelectedBundleForCheckout({
+                      packageKey: b.id,
                       name: b.name,
                       tokens: b.totalTokens,
                       price: b.price,
@@ -1699,7 +1870,7 @@ export const BillingTokensPage: React.FC = () => {
                   }}
                   className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white font-semibold text-xs transition-colors flex items-center justify-center gap-2 shadow-xs cursor-pointer"
                 >
-                  <span>Apply This Package (${estimatorCalculations.recommendedBundle.price})</span>
+                  <span>Apply This Package ({priceLabel(estimatorCalculations.recommendedBundle.id, estimatorCalculations.recommendedBundle.price)})</span>
                   <ArrowRight className="size-3.5" />
                 </button>
               </div>
@@ -1724,7 +1895,7 @@ export const BillingTokensPage: React.FC = () => {
                   <CreditCard className="size-5 text-emerald-600" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-foreground">Stripe Secure Checkout</h3>
+                  <h3 className="text-base font-bold text-foreground">Paystack Secure Checkout</h3>
                   <p className="text-xs text-muted-foreground">
                     Instant token credit to Zivofly account
                   </p>
@@ -1746,7 +1917,7 @@ export const BillingTokensPage: React.FC = () => {
                 <div className="flex items-center justify-between">
                   <span className="font-semibold text-foreground">{selectedBundleForCheckout.name}</span>
                   <span className="font-mono font-bold text-foreground">
-                    ${selectedBundleForCheckout.price}.00 USD
+                    {priceLabel(selectedBundleForCheckout.isCustom ? undefined : selectedBundleForCheckout.packageKey, selectedBundleForCheckout.price)} {payCurrency}
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-muted-foreground">
@@ -1763,25 +1934,23 @@ export const BillingTokensPage: React.FC = () => {
                 )}
               </div>
 
-              {/* Saved Card */}
+              {/* Payment Method */}
               <div className="space-y-2 text-xs">
                 <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">
                   Payment Method
                 </span>
-
                 <div className="rounded-xl border border-input bg-card p-3 flex items-center justify-between gap-3 shadow-2xs">
                   <div className="flex items-center gap-2.5">
-                    <div className="flex size-7 items-center justify-center rounded-md bg-blue-600 text-white font-bold text-[10px]">
-                      VISA
+                    <div className="flex size-7 items-center justify-center rounded-md bg-sky-600 text-white font-bold text-[10px]">
+                      PS
                     </div>
                     <div>
-                      <span className="font-medium text-foreground block">Visa ending in •••• 4242</span>
-                      <span className="text-[10px] text-muted-foreground">Default • Expires 12/28</span>
+                      <span className="font-medium text-foreground block">
+                        {payCurrency === 'NGN' ? 'Card, bank transfer or USSD' : 'Card (USD)'}
+                      </span>
+                      <span className="text-[10px] text-muted-foreground">You choose on Paystack's secure page</span>
                     </div>
                   </div>
-                  <span className="text-[10px] font-bold text-emerald-600 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
-                    Verified
-                  </span>
                 </div>
               </div>
             </div>
@@ -1791,15 +1960,16 @@ export const BillingTokensPage: React.FC = () => {
               <button
                 type="button"
                 onClick={handleConfirmPayment}
-                className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white font-semibold text-xs transition-colors flex items-center justify-center gap-2 shadow-xs cursor-pointer"
+                disabled={isProcessingStripe}
+                className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 disabled:opacity-60 hover:bg-emerald-700 active:bg-emerald-800 text-white font-semibold text-xs transition-colors flex items-center justify-center gap-2 shadow-xs cursor-pointer"
               >
                 <Lock className="size-3.5" />
-                <span>Stripe Payments Coming Soon</span>
+                <span>{isProcessingStripe ? 'Opening Paystack…' : 'Continue to Paystack'}</span>
               </button>
 
               <div className="flex items-center justify-center gap-1.5 text-[10px] text-muted-foreground">
                 <ShieldCheck className="size-3 text-muted-foreground" />
-                <span>256-bit SSL encrypted • Powered by Stripe Payments</span>
+                <span>Secured by Paystack • Credits added as soon as payment is confirmed</span>
               </div>
             </div>
           </div>
