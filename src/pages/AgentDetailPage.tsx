@@ -79,9 +79,9 @@ import {
 import { GoogleSheetToolSection } from '../components/GoogleSheetToolSection';
 import { GoogleWorkspaceSection } from '../components/GoogleWorkspaceSection';
 import { GoogleDocsKnowledgeSection } from '../components/GoogleDocsKnowledgeSection';
-import { Microsoft365Section } from '../components/Microsoft365Section';
-import { SalesforceSection } from '../components/SalesforceSection';
-import { HubSpotSection } from '../components/HubSpotSection';
+import { AgentQuickSetup } from '../components/AgentQuickSetup';
+import { AgentGoLiveChecklist } from '../components/AgentGoLiveChecklist';
+import { KnowledgeQaBuilder } from '../components/KnowledgeQaBuilder';
 import { NotificationChannelsSection } from '../components/NotificationChannelsSection';
 import { GOOGLE_SHEET_TEMPLATES } from '../data/sheetTemplates';
 import { TIMEZONE_GROUPS, ALL_TIMEZONES } from '../data/timezones';
@@ -391,7 +391,7 @@ export const AgentDetailPage: React.FC<AgentDetailPageProps> = ({
   const [docs, setDocs] = useState<KnowledgeDocument[]>(agent?.knowledgeDocs || []);
   const docsRef = useRef<KnowledgeDocument[]>(agent?.knowledgeDocs || []);
   docsRef.current = docs;
-  const [knowledgeMode, setKnowledgeMode] = useState<'upload' | 'google_docs' | 'manual'>(() => {
+  const [knowledgeMode, setKnowledgeMode] = useState<'upload' | 'google_docs' | 'manual' | 'qa'>(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.has('google_oauth') && params.get('service')?.trim() === 'google_docs') {
       return 'google_docs';
@@ -1216,15 +1216,17 @@ export const AgentDetailPage: React.FC<AgentDetailPageProps> = ({
     }
   };
 
-  const handleAddDoc = async () => {
-    if (isSavingDoc) return;
+  const handleAddDoc = async (
+    override?: { title: string; content: string }
+  ): Promise<boolean> => {
+    if (isSavingDoc) return false;
 
-    const trimmedTitle = docTitle.trim();
-    const trimmedContent = docContent.trim();
+    const trimmedTitle = (override ? override.title : docTitle).trim();
+    const trimmedContent = (override ? override.content : docContent).trim();
 
     if (!trimmedTitle || !trimmedContent) {
       toast.error('Please provide a title and content for the knowledge document.');
-      return;
+      return false;
     }
 
     if (isCorruptedDocxText(trimmedContent)) {
@@ -1232,7 +1234,7 @@ export const AgentDetailPage: React.FC<AgentDetailPageProps> = ({
         'The entered content contains raw DOCX XML/ZIP metadata (Content_Types, document.xml, styles.xml). Please enter readable plain text.';
       setKnowledgeError(corruptMsg);
       toast.error(corruptMsg);
-      return;
+      return false;
     }
 
     setIsSavingDoc(true);
@@ -1312,22 +1314,26 @@ export const AgentDetailPage: React.FC<AgentDetailPageProps> = ({
           : 'Failed to insert document into knowledge_documents.';
         setKnowledgeError(errMessage);
         toast.error(errMessage);
-        return;
+        return false;
       }
 
       const queuedDoc = mapSupabaseKnowledgeDocToFrontend(targetDocRow);
       updateDocInState(queuedDoc, workspaceId);
 
-      setDocTitle('');
-      setDocContent('');
+      if (!override) {
+        setDocTitle('');
+        setDocContent('');
+      }
 
       // Immediately process document via zivofy_ai Edge Function
       await triggerDocumentProcessing(workspaceId, targetAgentId, targetDocRow.id, false);
+      return true;
     } catch (err: any) {
       const errMessage =
         err?.message || 'An unexpected error occurred while saving the document.';
       setKnowledgeError(errMessage);
       toast.error(errMessage);
+      return false;
     } finally {
       setIsSavingDoc(false);
     }
@@ -2343,6 +2349,19 @@ export const AgentDetailPage: React.FC<AgentDetailPageProps> = ({
         </div>
       </div>
 
+      {/* Ready to go live */}
+      {!isNewAgent && (
+        <AgentGoLiveChecklist
+          onOpenTab={(tab) => setActiveTab(tab as any)}
+          steps={[
+            { key: 'role', label: 'Write instructions', done: roleAndDuties.trim().length >= 40, tab: 'instructions' },
+            { key: 'channel', label: 'Pick a channel', done: (platforms || []).length > 0, tab: 'instructions' },
+            { key: 'knowledge', label: 'Add knowledge', done: docs.some((d) => d.status === 'ready'), tab: 'knowledge' },
+            { key: 'test', label: 'Test the agent', done: testConversations.length > 0, tab: 'try' },
+          ]}
+        />
+      )}
+
       {/* Tabs Bar */}
       <div className="flex gap-2 border-b border-border pb-px overflow-x-auto">
         {[
@@ -2370,6 +2389,15 @@ export const AgentDetailPage: React.FC<AgentDetailPageProps> = ({
       {/* Tab: Instructions */}
       {activeTab === 'instructions' && (
         <div className="space-y-6">
+          <AgentQuickSetup
+            hasExistingRole={!!roleAndDuties.trim()}
+            onApply={(roleText, suggestedTone, suggestedName) => {
+              setRoleAndDuties(roleText);
+              setTone(suggestedTone);
+              if (!name.trim() && suggestedName) setName(suggestedName);
+              toast.success('Instructions written. Check them, then press Save.');
+            }}
+          />
           <div className="surface-card rounded-2xl border border-border bg-card space-y-5 p-6 shadow-xs">
             <div className="space-y-1.5">
               <label htmlFor="agentName" className="text-xs font-bold text-foreground">
@@ -2499,18 +2527,6 @@ export const AgentDetailPage: React.FC<AgentDetailPageProps> = ({
               }
             }}
           />
-          <Microsoft365Section
-            value={microsoft365Config}
-            onChange={setMicrosoft365Config}
-          />
-          <SalesforceSection
-            value={salesforceConfig}
-            onChange={setSalesforceConfig}
-          />
-          <HubSpotSection
-            value={hubspotConfig}
-            onChange={setHubspotConfig}
-          />
         </div>
       )}
 
@@ -2579,6 +2595,18 @@ export const AgentDetailPage: React.FC<AgentDetailPageProps> = ({
                 >
                   <FileText className="size-3.5" />
                   <span>Enter Manually</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setKnowledgeMode('qa')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                    knowledgeMode === 'qa'
+                      ? 'bg-card text-foreground shadow-2xs border border-border/80'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  <MessageSquare className="size-3.5 text-primary" />
+                  <span>Questions &amp; Answers</span>
                 </button>
               </div>
             </div>
@@ -2825,7 +2853,7 @@ export const AgentDetailPage: React.FC<AgentDetailPageProps> = ({
                 <div className="flex justify-end pt-1">
                   <button
                     type="button"
-                    onClick={handleAddDoc}
+                    onClick={() => void handleAddDoc()}
                     disabled={isSavingDoc || !docTitle.trim() || !docContent.trim()}
                     className="rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground hover:opacity-95 transition-opacity disabled:opacity-50 flex items-center gap-1.5 shadow-xs cursor-pointer"
                   >
@@ -2843,6 +2871,14 @@ export const AgentDetailPage: React.FC<AgentDetailPageProps> = ({
                   </button>
                 </div>
               </div>
+            )}
+
+            {/* MODE: Questions and answers */}
+            {knowledgeMode === 'qa' && (
+              <KnowledgeQaBuilder
+                isSaving={isSavingDoc}
+                onAdd={(qaTitle, qaContent) => handleAddDoc({ title: qaTitle, content: qaContent })}
+              />
             )}
 
             {/* MODE 2: Google Docs (Read-Only) */}
