@@ -35,6 +35,7 @@ import {
 } from './lib/supabaseService';
 import { filterVisibleInboxConversations } from './lib/hiddenInboxConversations';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
+import { applyPageSeo } from './lib/pageSeo';
 
 function normalizePathname(rawPath: string): string {
   const base = (rawPath || '/').split('?')[0].split('#')[0].trim();
@@ -93,6 +94,11 @@ function AppContent() {
   const isLoadingDataRef = useRef<boolean>(false);
   const isRefreshingConversationsRef = useRef<boolean>(false);
   const pendingConversationsRefreshRef = useRef<boolean>(false);
+
+  // Page title and search tags for the current page (no visual change)
+  useEffect(() => {
+    applyPageSeo(currentPath);
+  }, [currentPath]);
 
   // Sync with browser navigation
   useEffect(() => {

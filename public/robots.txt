@@ -1,0 +1,12 @@
+User-agent: *
+Allow: /
+Disallow: /dashboard
+Disallow: /inbox
+Disallow: /profile
+Disallow: /agents
+Disallow: /connect/
+Disallow: /channels/
+Disallow: /billing
+Disallow: /reset-password
+
+Sitemap: https://zivofly.app/sitemap.xml
