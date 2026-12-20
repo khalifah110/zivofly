@@ -33,7 +33,7 @@ export const TermsOfServicePage: React.FC<TermsOfServicePageProps> = ({
               Zivofly Terms of Service
             </h1>
             <p className="text-xs sm:text-sm text-muted-foreground">
-              Effective Date: November 29, 2026 · Applies to Zivofly (
+              Effective Date: December 20, 2026 · Applies to Zivofly (
               <span className="font-medium text-foreground">zivofly.app</span>)
             </p>
           </div>
@@ -190,6 +190,9 @@ export const TermsOfServicePage: React.FC<TermsOfServicePageProps> = ({
             <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
               Your use of Google Workspace integrations is also subject to Google&apos;s applicable terms and policies, including the Google API Services User Data Policy.
             </p>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              If you connect Google Calendar and enable booking for an AI agent, the agent may check free times and create, move or cancel appointments in the connected calendar when a customer asks it to. You are responsible for reviewing these bookings and for the appointments offered to your customers.
+            </p>
           </div>
 
           <div className="space-y-3 pt-1">
@@ -300,7 +303,7 @@ export const TermsOfServicePage: React.FC<TermsOfServicePageProps> = ({
               In particular, WhatsApp Business Platform Data is subject to Meta&apos;s applicable terms and restrictions. You agree that such data must not be used through Zivofly to train shared general-purpose AI models or improve AI models for unrelated businesses.
             </p>
             <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-              Any permitted use of conversation information for business-specific AI context or model fine-tuning must comply with the applicable platform requirements.
+              Zivofly does not use customer conversation information, or information from connected services such as Google Workspace, to train or fine-tune any AI model. Any use of conversation information for business-specific AI context must comply with the applicable platform requirements.
             </p>
           </div>
         </section>
@@ -403,6 +406,12 @@ export const TermsOfServicePage: React.FC<TermsOfServicePageProps> = ({
             </p>
             <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
               You are responsible for monitoring your workspace usage and ensuring that your subscription or available balance is sufficient for your intended activities.
+            </p>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              Tokens are bought in advance as prepaid credit packages. Each package has a fixed price in US dollars. Where you pay in Nigerian naira, the naira price is based on the current exchange rate and may change when the exchange rate changes. Tokens you have already bought keep their value and are not affected by later price or exchange-rate changes.
+            </p>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              Payments are currently processed by Paystack. Your card or bank details are handled by Paystack and are not stored by Zivofly.
             </p>
           </div>
 
