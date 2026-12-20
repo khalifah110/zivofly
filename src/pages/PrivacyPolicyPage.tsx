@@ -437,6 +437,9 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
             </a>
             , including its Limited Use requirements.
           </p>
+          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            The use of raw or derived user data received from Google Workspace APIs will adhere to the Google User Data Policy, including the Limited Use requirements. Zivofly does not sell Google user data, does not use it for advertising, and does not transfer it to third parties except as needed to provide the user-facing features described in this section and in section 8, to comply with applicable law, or as part of a merger or acquisition.
+          </p>
         </section>
 
         {/* 6. How Each Google Workspace Permission Is Used */}
@@ -445,23 +448,17 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
             6. How Each Google Workspace Permission Is Used
           </h2>
           <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-            Depending on the integration selected and permissions authorized, Zivofly may request access to:
+            Zivofly requests only the following Google permissions (scopes), and only when the user chooses to connect the related service:
           </p>
           <ul className="list-disc pl-5 space-y-1.5 text-xs sm:text-sm text-muted-foreground leading-relaxed">
             <li>
-              <strong className="text-foreground">Google Drive:</strong> Access to files individually selected by the user through Google Picker using the{' '}
-              <span className="font-mono text-[11px] text-foreground">drive.file</span> scope.
+              <strong className="text-foreground">Google Sheets, Google Docs and Google Drive (<span className="font-mono text-[11px] text-foreground">drive.file</span>):</strong> Access only to the individual files the user selects in the Google Picker. Zivofly cannot see or open any other file in the user&apos;s Google Drive. For a selected spreadsheet, the AI agent can read rows (for example product names, prices and stock) and add or update rows (for example a new customer order). For a selected document, Zivofly reads its text so the AI agent can answer customer questions using it. Zivofly does not use separate Sheets or Docs scopes.
             </li>
             <li>
-              <strong className="text-foreground">Google Docs:</strong> Access to the contents of authorized documents using the applicable Docs permission, including{' '}
-              <span className="font-mono text-[11px] text-foreground">documents.readonly</span>.
+              <strong className="text-foreground">Google Calendar (<span className="font-mono text-[11px] text-foreground">calendar.events</span>):</strong> Used only for appointment booking by the business&apos;s AI agent. Zivofly reads events on the connected calendar to find free and busy times, creates a booking when a customer asks for one, changes the date or time of that booking when the customer asks, and marks a booking as &quot;CANCELLED&quot; (and frees the time) when the customer cancels. Zivofly only uses the calendar the user connects and does not read other people&apos;s calendars.
             </li>
             <li>
-              <strong className="text-foreground">Google Sheets:</strong> Access to authorized spreadsheets using the applicable Sheets permissions, including{' '}
-              <span className="font-mono text-[11px] text-foreground">spreadsheets</span>.
-            </li>
-            <li>
-              <strong className="text-foreground">Google Calendar:</strong> Access to calendar information required for availability checks and appointment or booking workflows.
+              <strong className="text-foreground">Google account email (<span className="font-mono text-[11px] text-foreground">openid</span>, <span className="font-mono text-[11px] text-foreground">email</span>):</strong> Used to show which Google account is connected, to prevent the same account being connected twice, and to disconnect it safely.
             </li>
           </ul>
           <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
@@ -501,6 +498,9 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
           </p>
           <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
             Google user data is used to provide the requested functionality. It is not used to train generalized or public AI models.
+          </p>
+          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            To write a reply, Zivofly sends only the part of the Google data needed for that reply (for example the matching spreadsheet rows, the relevant document text, or free times from the calendar), together with the customer&apos;s message, to our AI model provider, OpenAI, through the OpenAI API. Zivofly uses no other AI provider and no AI aggregator or gateway for this. OpenAI processes this data only to generate the reply and does not use data sent through its API to train its models. Zivofly never uses Google user data, raw or derived, to train, fine-tune or improve any AI or machine-learning model.
           </p>
         </section>
 
