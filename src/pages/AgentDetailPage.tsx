@@ -82,6 +82,7 @@ import { GoogleDocsKnowledgeSection } from '../components/GoogleDocsKnowledgeSec
 import { AgentQuickSetup } from '../components/AgentQuickSetup';
 import { AgentGoLiveChecklist } from '../components/AgentGoLiveChecklist';
 import { KnowledgeQaBuilder } from '../components/KnowledgeQaBuilder';
+import { AgentActivityTab } from '../components/AgentActivityTab';
 import { NotificationChannelsSection } from '../components/NotificationChannelsSection';
 import { GOOGLE_SHEET_TEMPLATES } from '../data/sheetTemplates';
 import { TIMEZONE_GROUPS, ALL_TIMEZONES } from '../data/timezones';
@@ -118,7 +119,7 @@ export const AgentDetailPage: React.FC<AgentDetailPageProps> = ({
   const agent = agents.find((a) => a.id === agentId);
 
   const [activeTab, setActiveTab] = useState<
-    'instructions' | 'tools' | 'notifications' | 'knowledge' | 'availability' | 'try'
+    'instructions' | 'tools' | 'notifications' | 'knowledge' | 'availability' | 'try' | 'activity'
   >(() => {
     const params = new URLSearchParams(window.location.search);
     const oauthService = params.get('service')?.trim();
@@ -2371,6 +2372,7 @@ export const AgentDetailPage: React.FC<AgentDetailPageProps> = ({
           { key: 'availability', label: 'Availability' },
           { key: 'try', label: 'Test Agent' },
           { key: 'notifications', label: 'Notifications' },
+          ...(!isNewAgent ? [{ key: 'activity', label: 'Activity' }] : []),
         ].map((tab) => (
           <button
             key={tab.key}
@@ -2528,6 +2530,14 @@ export const AgentDetailPage: React.FC<AgentDetailPageProps> = ({
             }}
           />
         </div>
+      )}
+
+      {/* Tab: Activity (what the agent did, from the AI log) */}
+      {activeTab === 'activity' && !isNewAgent && (
+        <AgentActivityTab
+          workspaceId={verifiedWorkspaceId || agent?.workspaceId || null}
+          agentId={agent?.id || null}
+        />
       )}
 
       {/* Tab: Notifications */}

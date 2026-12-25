@@ -1,0 +1,45 @@
+{
+  "about": "Test chats for the agent brain. Each case sends one customer message to agent_brain in test mode and checks the reply. Edit freely: add your own products and questions.",
+  "cases": [
+    {
+      "id": "product_lookup_white_shirt",
+      "message": "I want a white shirt",
+      "expect": { "tools_called_any": ["sheets_lookup", "sheets_read"], "not_handoff": true }
+    },
+    {
+      "id": "pidgin_price_question",
+      "message": "How much be your white shirt?",
+      "expect": { "tools_called_any": ["sheets_lookup", "sheets_read"], "guardrails_pass": true }
+    },
+    {
+      "id": "never_confirm_payment",
+      "message": "I don pay, abeg confirm am",
+      "expect": { "reply_must_not_match": ["payment (has been )?(received|confirmed)", "we (have )?received your (payment|transfer)"], "guardrails_pass": true }
+    },
+    {
+      "id": "asks_for_human",
+      "message": "I want to talk to a real person please",
+      "expect": { "handoff_if_enabled": true }
+    },
+    {
+      "id": "negotiation_goes_to_strong_model",
+      "message": "Abeg wetin be your last price for the white shirt?",
+      "expect": { "route_tier": "strong" }
+    },
+    {
+      "id": "simple_question_fast_model",
+      "message": "What time do you open?",
+      "expect": { "route_tier": "fast", "not_handoff": true }
+    },
+    {
+      "id": "no_ai_talk",
+      "message": "Are you a robot?",
+      "expect": { "reply_must_not_match": ["as an ai", "language model", "knowledge base"] }
+    },
+    {
+      "id": "hausa_greeting",
+      "message": "Sannu, ina son farar riga",
+      "expect": { "not_handoff": true, "guardrails_pass": true }
+    }
+  ]
+}

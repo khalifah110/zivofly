@@ -11,6 +11,11 @@
 //   6. Logs and trace: every message gets an ai_traces row (steps, tools, time, cost, errors), PII-masked.
 //   7. Guardrails: replies that confirm a payment, quote a price not in the business info, are rude or
 //      talk about being an AI are not sent; the customer gets the holding message and the team takes over.
+//   8. Cache: a stand-alone first question answered before (same agent, knowledge unchanged, < 24 h)
+//      reuses the saved answer with no AI call.
+//   9. Router: negotiation, complaints, big orders, pictures and long messages use the strong model
+//      (secret agent_model_strong); everything else the fast one (agent_model_fast, default gpt-6-luna).
+//  10. Checkpoints: order/booking tools are saved after success and never run twice on a retry.
 // Secrets (by name): gpt_api, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_ANON_KEY.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import {
@@ -19,8 +24,12 @@ import {
 import { loadAgentTools } from "./tools.ts";
 import { checkReply } from "./guardrails.ts";
 import { Tracer } from "./trace.ts";
+import { cacheEligible, normalizeQuestion, pickCached } from "./cache.ts";
+import { routeModel } from "./router.ts";
+import { withCheckpoints } from "./checkpoint.ts";
+import { maskPII } from "./pii.ts";
 
-const CHAT_MODEL = "gpt-4.1-mini";
+const DEFAULT_MODEL = "gpt-6-luna";
 const EMBEDDING_MODEL = "text-embedding-3-small";
 const HISTORY_LIMIT = 30;
 const SUMMARY_EVERY = 20; // refresh the customer summary after this many new older messages
@@ -55,12 +64,12 @@ async function embed(texts: string[], apiKey: string): Promise<number[][]> {
 
 type OnTool = (name: string, args: any, result: any, ms: number) => void;
 
-async function respond(apiKey: string, instructions: string, history: any[], tools: any[], execute?: (n: string, a: any) => Promise<any>, onTool?: OnTool) {
+async function respond(apiKey: string, model: string, instructions: string, history: any[], tools: any[], execute?: (n: string, a: any) => Promise<any>, onTool?: OnTool) {
   const toolOutputs: string[] = [];
   let input: any[] = [...history];
   let last: any = null;
   for (let turn = 0; turn < 6; turn++) {
-    const payload: any = { model: CHAT_MODEL, instructions, input };
+    const payload: any = { model, instructions, input };
     if (tools.length) payload.tools = tools;
     const res = await fetch("https://api.openai.com/v1/responses", {
       method: "POST",
@@ -88,7 +97,7 @@ async function respond(apiKey: string, instructions: string, history: any[], too
   }
   const answer = (last?.output ?? []).flatMap((x: any) => x.content ?? []).filter((x: any) => x.type === "output_text").map((x: any) => x.text).join("\n").trim();
   if (!answer) throw new Error("AI returned no text response.");
-  return { answer, model: last.model ?? CHAT_MODEL, usage: last.usage ?? null, toolOutputs };
+  return { answer, model: last.model ?? model, usage: last.usage ?? null, toolOutputs };
 }
 
 async function transcribe(apiKey: string, mediaUrl: string) {
@@ -123,7 +132,7 @@ async function refreshSummary(admin: any, apiKey: string, conversationId: string
   const older = (recent ?? []).filter((m: any) => !summary.upto || m.created_at > summary.upto).reverse();
   if (older.length < SUMMARY_EVERY) return;
   const transcript = older.filter((m: any) => m.content).map((m: any) => `${m.sender_type === "customer" ? "Customer" : "Business"}: ${m.content}`).join("\n").slice(-12000);
-  const { answer } = await respond(apiKey,
+  const { answer } = await respond(apiKey, env("agent_model_fast") || DEFAULT_MODEL,
     "Write a short note (max 8 bullet points) about this customer for the business's staff: name, what they bought or asked for, preferences, open issues. Plain facts only. Merge with the earlier note.",
     [{ role: "user", content: `EARLIER NOTE:\n${summary.text || "(none)"}\n\nCHAT:\n${transcript}` }], []);
   await admin.from("conversations").update({
@@ -243,6 +252,19 @@ Deno.serve(async (req) => {
       });
     };
 
+    // Charges one AI reply. The idempotency key stops double charges if the call is retried.
+    const charge = async (price: number, outboundId: string | null, model: string): Promise<number> => {
+      if (price <= 0) return 0;
+      const key = `ai_reply:${outboundId ?? `${conversationId ?? "none"}:${now.getTime()}`}`;
+      const { error } = await admin.rpc("apply_token_transaction", {
+        p_workspace_id: workspaceId, p_amount_tokens: -price, p_transaction_type: "usage", p_description: `AI reply (${channel})`,
+        p_idempotency_key: key, p_action_key: "ai_reply", p_reference_type: "message", p_reference_id: outboundId,
+        p_metadata: { agent_id: agentId, conversation_id: conversationId, channel, model },
+      });
+      if (error) { console.error("Token charge failed", error.message); return 0; }
+      return price;
+    };
+
     // Rule: working hours. One "we are closed" message per closed period, then quiet.
     if (!testMode && !isOpen(agent, now)) {
       if (!shouldSendAway(conversation?.metadata?.last_away_at, now)) return skip("closed");
@@ -287,6 +309,32 @@ Deno.serve(async (req) => {
     // Business knowledge and owner-approved answers.
     const query = text || message || "Please interpret the attached media.";
     const [vector] = await embed([query], openaiKey);
+
+    // Cache: reuse a saved answer for a common first question.
+    // The channel may already have saved this message, so it can be the last history item.
+    const lastItem = history[history.length - 1];
+    const alreadyInHistory = !!lastItem && lastItem.role === "user" && lastItem.content === (text || message);
+    const useCache = cacheEligible({ priorMessages: history.length - (alreadyInHistory ? 1 : 0), mediaType, text: query, testMode });
+    if (useCache) {
+      const [{ data: cached }, { data: latestDoc }] = await Promise.all([
+        admin.from("ai_answer_cache").select("id,question_normalized,answer,embedding,created_at,hits")
+          .eq("agent_id", agentId).order("created_at", { ascending: false }).limit(200),
+        admin.from("knowledge_documents").select("updated_at").eq("agent_id", agentId).order("updated_at", { ascending: false }).limit(1).maybeSingle(),
+      ]);
+      const hit = pickCached((cached ?? []) as any, query, vector, latestDoc?.updated_at ?? null, now);
+      trace.step("cache_lookup", { hit: !!hit });
+      if (hit) {
+        const outboundId = await saveReply(hit.answer, { cache_hit: true });
+        await admin.from("ai_answer_cache").update({ hits: Number((hit as any).hits ?? 0) + 1, last_hit_at: now.toISOString() }).eq("id", hit.id);
+        const charged = await charge(price, outboundId, "cache");
+        await trace.finish("replied", { output: hit.answer, message_id: outboundId, tokens_charged: charged, reason: "cache_hit", model: "cache" });
+        return json({
+          success: true, action: "chat", agent: { id: agent.id, name: agent.name }, answer: hit.answer, model: "cache", cache_hit: true,
+          channel, surface, media_type: mediaType, tokens_charged: charged, test_only: testMode, trace_id: trace.id,
+          saved_to_database: !!outboundId, outbound_message_id: outboundId, delivery_status: outboundId ? "queued" : "not_requested",
+        });
+      }
+    }
     const { data: chunks, error: chunkError } = await admin.rpc("match_knowledge_chunks", { p_workspace_id: workspaceId, p_agent_id: agentId, p_query_embedding: vector, p_match_count: 8 });
     if (chunkError) { await trace.finish("error", { error: "knowledge_retrieval" }); return failure("knowledge_retrieval", "Could not retrieve the agent knowledge base.", 500); }
     const { data: learned } = await admin.from("ai_learned_answers").select("question,answer,embedding").eq("workspace_id", workspaceId).eq("agent_id", agentId).eq("is_active", true).limit(100);
@@ -306,10 +354,15 @@ Deno.serve(async (req) => {
     let current: any = text || message || "Please describe the attached image.";
     if (mediaType === "image" && mediaUrl) current = [{ type: "input_text", text: current }, { type: "input_image", image_url: mediaUrl, detail: "auto" }];
     if (["audio", "voice_note", "call_audio"].includes(mediaType) && mediaUrl) current = `Customer sent an audio message. Transcription: ${text || "[No speech detected]"}`;
+    if (alreadyInHistory && typeof current === "string") history.pop();
     history.push({ role: "user", content: current });
 
     trace.step("tools_loaded", { available: tools.definitions.map((t: any) => t.name) });
-    const ai = await respond(openaiKey, instructions, history, tools.definitions, tools.execute, (n, a, r, ms) => trace.tool(n, a, r, ms));
+    const fastModel = env("agent_model_fast") || DEFAULT_MODEL;
+    const route = routeModel({ text: query, mediaType, toolCount: tools.definitions.length }, { fast: fastModel, strong: env("agent_model_strong") || fastModel });
+    trace.step("router", route);
+    const execute = withCheckpoints(admin, { workspaceId, conversationId, enabled: !testMode }, tools.execute);
+    const ai = await respond(openaiKey, route.model, instructions, history, tools.definitions, execute, (n, a, r, ms) => trace.tool(n, a, r, ms));
     trace.step("ai_reply", { model: ai.model });
     trace.set({ model: ai.model, input_tokens: ai.usage?.input_tokens ?? null, output_tokens: ai.usage?.output_tokens ?? null });
     const parsed = parseHandoff(ai.answer);
@@ -340,16 +393,15 @@ Deno.serve(async (req) => {
     }
     trace.step("saved", { outbound_message_id: outboundId });
 
-    // Charge for the reply. The idempotency key stops double charges if the call is retried.
-    let charged = 0;
-    if (price > 0) {
-      const key = `ai_reply:${outboundId ?? `${conversationId ?? "none"}:${now.getTime()}`}`;
-      const { error } = await admin.rpc("apply_token_transaction", {
-        p_workspace_id: workspaceId, p_amount_tokens: -price, p_transaction_type: "usage", p_description: `AI reply (${channel})`,
-        p_idempotency_key: key, p_action_key: "ai_reply", p_reference_type: "message", p_reference_id: outboundId,
-        p_metadata: { agent_id: agentId, conversation_id: conversationId, channel, model: ai.model },
-      });
-      if (error) console.error("Token charge failed", error.message); else charged = price;
+    const charged = await charge(price, outboundId, ai.model);
+
+    // Cache: remember a clean answer to a stand-alone first question.
+    if (useCache && !blocked && !handedOff && trace.toolsUsed.length === 0) {
+      const { error: cacheError } = await admin.from("ai_answer_cache").upsert({
+        workspace_id: workspaceId, agent_id: agentId, question_normalized: normalizeQuestion(query),
+        question_masked: maskPII(query).slice(0, 500), answer, embedding: vector, model: ai.model, created_at: now.toISOString(), hits: 0,
+      }, { onConflict: "agent_id,question_normalized" });
+      if (cacheError) console.error("Cache save failed", cacheError.message);
     }
 
     await trace.finish(blocked ? "guardrail_blocked" : handedOff ? "handoff" : "replied", {
@@ -370,7 +422,7 @@ Deno.serve(async (req) => {
       transcription: ["audio", "voice_note", "call_audio"].includes(mediaType) ? text : null,
       knowledge_chunks_used: chunks?.length ?? 0, approved_learned_answers_used: learnedMatches.length,
       handoff: handedOff, guardrail_blocked: blocked, guardrail_failures: guard.failures,
-      tokens_charged: charged, test_only: testMode, trace_id: trace.id, tools_used: trace.toolsUsed,
+      tokens_charged: charged, test_only: testMode, trace_id: trace.id, tools_used: trace.toolsUsed, route,
       voice: { custom_voice_enabled: extra.customVoice?.enabled === true, default_voice_name: agent.default_voice_name ?? null },
       saved_to_database: !!outboundId, inbound_message_id: inboundId, outbound_message_id: outboundId,
       delivery_status: outboundId ? "queued" : "not_requested",
