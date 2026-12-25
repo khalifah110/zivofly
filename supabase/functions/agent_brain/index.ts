@@ -8,12 +8,17 @@
 //      "needs_human". If nobody from the team replies within the waiting time, the AI takes it back.
 //   4. "What it replies to": DMs can be switched off; comments never get AI replies (owner rule).
 //   5. Customer memory: last 30 messages plus a short running summary of older messages.
+//   6. Logs and trace: every message gets an ai_traces row (steps, tools, time, cost, errors), PII-masked.
+//   7. Guardrails: replies that confirm a payment, quote a price not in the business info, are rude or
+//      talk about being an AI are not sent; the customer gets the holding message and the team takes over.
 // Secrets (by name): gpt_api, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_ANON_KEY.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import {
   aiTurn, awayMessage, buildInstructions, isOpen, normalizeHandoff, parseHandoff, pickRate, shouldSendAway, surfaceAllowed,
 } from "./logic.ts";
 import { loadAgentTools } from "./tools.ts";
+import { checkReply } from "./guardrails.ts";
+import { Tracer } from "./trace.ts";
 
 const CHAT_MODEL = "gpt-4.1-mini";
 const EMBEDDING_MODEL = "text-embedding-3-small";
@@ -48,7 +53,10 @@ async function embed(texts: string[], apiKey: string): Promise<number[][]> {
   return (out.data ?? []).sort((a: any, b: any) => a.index - b.index).map((x: any) => x.embedding);
 }
 
-async function respond(apiKey: string, instructions: string, history: any[], tools: any[], execute?: (n: string, a: any) => Promise<any>) {
+type OnTool = (name: string, args: any, result: any, ms: number) => void;
+
+async function respond(apiKey: string, instructions: string, history: any[], tools: any[], execute?: (n: string, a: any) => Promise<any>, onTool?: OnTool) {
+  const toolOutputs: string[] = [];
   let input: any[] = [...history];
   let last: any = null;
   for (let turn = 0; turn < 6; turn++) {
@@ -71,13 +79,16 @@ async function respond(apiKey: string, instructions: string, history: any[], too
       let args: any = {};
       try { args = JSON.parse(call.arguments || "{}"); } catch { args = {}; }
       let output: any;
+      const t0 = Date.now();
       try { output = await execute(call.name, args); } catch (e) { output = { success: false, error: e instanceof Error ? e.message : "Tool failed." }; }
+      onTool?.(call.name, args, output, Date.now() - t0);
+      toolOutputs.push(JSON.stringify(output).slice(0, 20000));
       input.push({ type: "function_call_output", call_id: call.call_id, output: JSON.stringify(output) });
     }
   }
   const answer = (last?.output ?? []).flatMap((x: any) => x.content ?? []).filter((x: any) => x.type === "output_text").map((x: any) => x.text).join("\n").trim();
   if (!answer) throw new Error("AI returned no text response.");
-  return { answer, model: last.model ?? CHAT_MODEL, usage: last.usage ?? null };
+  return { answer, model: last.model ?? CHAT_MODEL, usage: last.usage ?? null, toolOutputs };
 }
 
 async function transcribe(apiKey: string, mediaUrl: string) {
@@ -123,6 +134,7 @@ async function refreshSummary(admin: any, apiKey: string, conversationId: string
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return failure("method", "Method not allowed.", 405);
+  let tracer: Tracer | null = null;
   try {
     const supabaseUrl = env("SUPABASE_URL");
     const serviceRoleKey = env("SUPABASE_SERVICE_ROLE_KEY");
@@ -151,6 +163,13 @@ Deno.serve(async (req) => {
 
     const { data: workspace } = await admin.from("workspaces").select("id,status").eq("id", workspaceId).maybeSingle();
     if (!workspace || workspace.status !== "active") return failure("workspace_lookup", "This workspace is not active or could not be found.", 403);
+    tracer = new Tracer(admin, {
+      workspace_id: workspaceId, agent_id: agentId,
+      conversation_id: typeof body.conversation_id === "string" ? body.conversation_id : null,
+      channel: typeof body.channel === "string" ? body.channel : "web", surface: typeof body.surface === "string" ? body.surface : null,
+      input: typeof body.message === "string" ? body.message : "", test_mode: body.mode === "test" || body.test_only === true,
+    });
+    const trace = tracer;
     const { data: agent } = await admin.from("agents")
       .select("id,name,role_prompt,tone,language,status,always_on,active_from,active_to,active_days,timezone,human_handoff_enabled,human_handoff_timeout_minutes,human_handoff_message,default_voice_name")
       .eq("id", agentId).eq("workspace_id", workspaceId).maybeSingle();
@@ -174,10 +193,15 @@ Deno.serve(async (req) => {
     if (mediaUrl && !/^https:\/\//i.test(mediaUrl)) return failure("media_validation", "media_url must be HTTPS.", 400);
 
     const now = new Date();
-    const skip = (reason: string, extraFields: Record<string, unknown> = {}) =>
-      json({ success: true, action: "chat", skipped: true, skipped_reason: reason, answer: null, test_only: testMode, ...extraFields });
+    trace.set({ surface });
+    const skip = async (reason: string, extraFields: Record<string, unknown> = {}) => {
+      trace.step("skip", { reason });
+      await trace.finish("skipped", { reason });
+      return json({ success: true, action: "chat", skipped: true, skipped_reason: reason, answer: null, test_only: testMode, trace_id: trace.id, ...extraFields });
+    };
 
     // Rule: paused agents and switched-off surfaces stay quiet.
+    trace.step("checks_start");
     if (!testMode && agent.status !== "active") return skip("agent_paused");
     if (!surfaceAllowed(surface, extra.whatItRepliesTo)) return skip("surface_off");
 
@@ -225,7 +249,9 @@ Deno.serve(async (req) => {
       const text = awayMessage(agent, now);
       const outboundId = await saveReply(text, { away_message: true });
       if (conversationId) await admin.from("conversations").update({ metadata: { ...(conversation?.metadata ?? {}), last_away_at: now.toISOString() } }).eq("id", conversationId);
-      return json({ success: true, action: "chat", away_message: true, answer: text, outbound_message_id: outboundId, saved_to_database: !!outboundId, test_only: false, tokens_charged: 0 });
+      trace.step("away_message");
+      await trace.finish("away", { output: text, message_id: outboundId, reason: "closed" });
+      return json({ success: true, action: "chat", away_message: true, answer: text, outbound_message_id: outboundId, saved_to_database: !!outboundId, test_only: false, tokens_charged: 0, trace_id: trace.id });
     }
 
     // Rule: tokens. Price comes from usage_rates; no price set = free.
@@ -243,7 +269,8 @@ Deno.serve(async (req) => {
 
     // The customer's words (voice notes are turned into text first).
     let text = message;
-    if (["audio", "voice_note", "call_audio"].includes(mediaType) && mediaUrl) text = await transcribe(openaiKey, mediaUrl);
+    if (["audio", "voice_note", "call_audio"].includes(mediaType) && mediaUrl) { text = await transcribe(openaiKey, mediaUrl); trace.step("transcribe"); }
+    trace.set({ input: text || message });
 
     // Memory: last 30 messages + running summary of older ones.
     const history: any[] = [];
@@ -261,7 +288,7 @@ Deno.serve(async (req) => {
     const query = text || message || "Please interpret the attached media.";
     const [vector] = await embed([query], openaiKey);
     const { data: chunks, error: chunkError } = await admin.rpc("match_knowledge_chunks", { p_workspace_id: workspaceId, p_agent_id: agentId, p_query_embedding: vector, p_match_count: 8 });
-    if (chunkError) return failure("knowledge_retrieval", "Could not retrieve the agent knowledge base.", 500);
+    if (chunkError) { await trace.finish("error", { error: "knowledge_retrieval" }); return failure("knowledge_retrieval", "Could not retrieve the agent knowledge base.", 500); }
     const { data: learned } = await admin.from("ai_learned_answers").select("question,answer,embedding").eq("workspace_id", workspaceId).eq("agent_id", agentId).eq("is_active", true).limit(100);
     const learnedMatches = (learned ?? []).map((x: any) => ({ ...x, score: cosine(vector, x.embedding) })).filter((x: any) => x.score >= 0.72).sort((a: any, b: any) => b.score - a.score).slice(0, 4);
     const knowledgeContext = [
@@ -269,6 +296,7 @@ Deno.serve(async (req) => {
       ...learnedMatches.map((x: any, i: number) => `OWNER-APPROVED LEARNED ANSWER ${i + 1}:\nQuestion: ${x.question}\nApproved answer: ${x.answer}`),
     ].join("\n\n");
 
+    trace.step("knowledge_search", { chunks: chunks?.length ?? 0, learned: learnedMatches.length });
     const tools = await loadAgentTools(admin, { workspaceId, agentId, supabaseUrl, serviceRoleKey, userToken: isInternal ? null : token, anonKey });
     const instructions = buildInstructions({
       agentName: agent.name, rolePrompt: agent.role_prompt, tone: agent.tone, language: agent.language, knowledgeContext,
@@ -280,9 +308,18 @@ Deno.serve(async (req) => {
     if (["audio", "voice_note", "call_audio"].includes(mediaType) && mediaUrl) current = `Customer sent an audio message. Transcription: ${text || "[No speech detected]"}`;
     history.push({ role: "user", content: current });
 
-    const ai = await respond(openaiKey, instructions, history, tools.definitions, tools.execute);
+    trace.step("tools_loaded", { available: tools.definitions.map((t: any) => t.name) });
+    const ai = await respond(openaiKey, instructions, history, tools.definitions, tools.execute, (n, a, r, ms) => trace.tool(n, a, r, ms));
+    trace.step("ai_reply", { model: ai.model });
+    trace.set({ model: ai.model, input_tokens: ai.usage?.input_tokens ?? null, output_tokens: ai.usage?.output_tokens ?? null });
     const parsed = parseHandoff(ai.answer);
-    const handedOff = parsed.handoff && handoff.enabled;
+
+    // Guardrails: check the reply against everything the AI was allowed to use.
+    const grounding = [knowledgeContext, ...ai.toolOutputs, ...history.map((h: any) => typeof h.content === "string" ? h.content : ""), agent.role_prompt ?? ""].join("\n");
+    const guard = parsed.handoff ? { ok: true, failures: [] } : checkReply(parsed.text || ai.answer, grounding);
+    trace.step("guardrails", { ok: guard.ok, failures: guard.failures });
+    const blocked = !guard.ok;
+    const handedOff = blocked || (parsed.handoff && handoff.enabled);
     const answer = handedOff ? handoff.holdingMessage : (parsed.text || ai.answer);
 
     let inboundId: string | null = null;
@@ -292,11 +329,16 @@ Deno.serve(async (req) => {
         content: text || message || `[${mediaType}]`, media_type: mediaType, media_url: mediaUrl || null, delivery_status: "received",
         metadata: { channel, transcribed: !!(mediaUrl && text) },
       }).select("id").single();
-      if (error) return failure("message_persistence", "Could not save inbound message.", 500);
+      if (error) { await trace.finish("error", { error: "message_persistence" }); return failure("message_persistence", "Could not save inbound message.", 500); }
       inboundId = inbound.id;
     }
     const outboundId = await saveReply(answer, { model: ai.model, knowledge_chunks_used: chunks?.length ?? 0, learned_answers_used: learnedMatches.length, handoff: handedOff });
-    if (handedOff) await passToTeam("ai_unsure", "AI passed this chat to your team. Please reply to the customer.");
+    if (blocked) {
+      await passToTeam("guardrail", `AI reply was held back (${guard.failures.map((f) => f.rule).join(", ")}). Please reply to the customer.`);
+    } else if (handedOff) {
+      await passToTeam("ai_unsure", "AI passed this chat to your team. Please reply to the customer.");
+    }
+    trace.step("saved", { outbound_message_id: outboundId });
 
     // Charge for the reply. The idempotency key stops double charges if the call is retried.
     let charged = 0;
@@ -310,6 +352,11 @@ Deno.serve(async (req) => {
       if (error) console.error("Token charge failed", error.message); else charged = price;
     }
 
+    await trace.finish(blocked ? "guardrail_blocked" : handedOff ? "handoff" : "replied", {
+      output: answer, message_id: outboundId, tokens_charged: charged,
+      guardrail_failures: guard.failures, reason: blocked ? "guardrail" : handedOff ? "ai_unsure" : null,
+    });
+
     // Update the customer summary in the background (does not slow the reply).
     if (conversationId && !testMode) {
       const job = refreshSummary(admin, openaiKey, conversationId, conversation?.metadata).catch((e) => console.error("Summary failed", e?.message));
@@ -322,13 +369,15 @@ Deno.serve(async (req) => {
       channel, surface, media_type: mediaType,
       transcription: ["audio", "voice_note", "call_audio"].includes(mediaType) ? text : null,
       knowledge_chunks_used: chunks?.length ?? 0, approved_learned_answers_used: learnedMatches.length,
-      handoff: handedOff, tokens_charged: charged, test_only: testMode,
+      handoff: handedOff, guardrail_blocked: blocked, guardrail_failures: guard.failures,
+      tokens_charged: charged, test_only: testMode, trace_id: trace.id, tools_used: trace.toolsUsed,
       voice: { custom_voice_enabled: extra.customVoice?.enabled === true, default_voice_name: agent.default_voice_name ?? null },
       saved_to_database: !!outboundId, inbound_message_id: inboundId, outbound_message_id: outboundId,
       delivery_status: outboundId ? "queued" : "not_requested",
     });
   } catch (error) {
     console.error("agent_brain error:", error instanceof Error ? error.message : error);
+    await tracer?.finish("error", { error: error instanceof Error ? error.message : String(error) });
     return failure("unexpected", error instanceof Error ? error.message : "An unexpected error occurred.", 500);
   }
 });
