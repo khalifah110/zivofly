@@ -33,6 +33,7 @@ import {
   saveWorkspaceNameHint,
   setActiveWorkspaceId,
 } from './lib/supabaseService';
+import { TeamInviteBanner } from './components/TeamInviteBanner';
 import { filterVisibleInboxConversations } from './lib/hiddenInboxConversations';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
 
@@ -53,6 +54,25 @@ function isWorkspaceProtectedRoute(path: string): boolean {
     path === '/billing' ||
     path === '/billing-tokens'
   );
+}
+
+function isPublicRoute(path: string): boolean {
+  return (
+    path === '/' ||
+    path === '/auth' ||
+    path === '/reset-password' ||
+    path === '/privacy' ||
+    path === '/privacy-policy' ||
+    path === '/terms' ||
+    path === '/terms-of-service' ||
+    path === '/support' ||
+    path === '/contact'
+  );
+}
+
+/** Staff only answer chats. The database enforces this too; here we just hide the owner's pages. */
+function isStaffRoute(path: string): boolean {
+  return path === '/inbox' || path === '/profile' || isPublicRoute(path);
 }
 
 function AppContent() {
@@ -361,6 +381,41 @@ function AppContent() {
     }
   }, [isLoading, currentPath, user, agents]);
 
+  const isStaff = activeWorkspace?.role === 'member';
+
+  // Staff always land in the Inbox, even from an old link to an owner page
+  useEffect(() => {
+    if (!user || !isStaff || isStaffRoute(currentPath)) return;
+    window.history.replaceState({}, '', '/inbox');
+    setCurrentPath('/inbox');
+  }, [user, isStaff, currentPath]);
+
+  // An invite link opened by someone already signed in with that email goes straight to the app
+  useEffect(() => {
+    if (!user || currentPath !== '/auth') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('invite') !== '1') return;
+    if ((params.get('email') || '').toLowerCase() !== (user.email || '').toLowerCase()) return;
+    window.history.replaceState({}, '', '/dashboard');
+    setCurrentPath('/dashboard');
+  }, [user, currentPath]);
+
+  const handleSwitchWorkspace = (workspaceId: string) => {
+    if (!user || workspaceId === activeWorkspace?.id) return;
+    setActiveWorkspaceId(user.id, workspaceId);
+    setActiveWorkspace(null);
+    navigate('/dashboard');
+    void loadData({ showLoading: true });
+  };
+
+  const handleLeftWorkspace = () => {
+    if (!user) return;
+    clearActiveWorkspaceCache(user.id);
+    setActiveWorkspace(null);
+    navigate('/dashboard');
+    void loadData({ showLoading: true });
+  };
+
   // Handlers for state updates
   const handleSignOut = async () => {
     try {
@@ -444,6 +499,8 @@ function AppContent() {
           const ct = convsRes.headers.get('content-type');
           if (ct?.includes('application/json')) {
             const cvData = await convsRes.json();
+            // Ignore a late answer for a workspace the user has already switched away from
+            if (lastWorkspaceIdRef.current !== effectiveWorkspaceId) return;
             const loadedConversations: Conversation[] = Array.isArray(
               cvData.conversations
             )
@@ -719,6 +776,10 @@ function AppContent() {
       );
     }
 
+    if (isStaff && !isStaffRoute(currentPath)) {
+      return null;
+    }
+
     if (currentPath === '/dashboard') {
       return (
         <DashboardPage
@@ -811,6 +872,8 @@ function AppContent() {
           activeWorkspace={activeWorkspace}
           workspaceRecoveryError={workspaceRecoveryError}
           onRetryWorkspace={() => void loadData()}
+          onSwitchWorkspace={handleSwitchWorkspace}
+          onLeftWorkspace={handleLeftWorkspace}
           onUserUpdated={(updated) => {
             setUser(updated);
             const updatedBiz =
@@ -819,6 +882,7 @@ function AppContent() {
                 : '';
             if (
               activeWorkspace &&
+              !isStaff &&
               updatedBiz &&
               updatedBiz !== 'My Business' &&
               updatedBiz !== 'My Workspace'
@@ -910,16 +974,7 @@ function AppContent() {
     return <LandingPage onNavigate={navigate} isAuthenticated={false} />;
   };
 
-  const isFullBleedPublicPage =
-    currentPath === '/' ||
-    currentPath === '/auth' ||
-    currentPath === '/reset-password' ||
-    currentPath === '/privacy' ||
-    currentPath === '/privacy-policy' ||
-    currentPath === '/terms' ||
-    currentPath === '/terms-of-service' ||
-    currentPath === '/support' ||
-    currentPath === '/contact';
+  const isFullBleedPublicPage = isPublicRoute(currentPath);
 
   return (
     <div className="min-h-screen bg-background text-foreground antialiased font-sans selection:bg-primary/20 selection:text-primary transition-colors">
@@ -928,6 +983,7 @@ function AppContent() {
       {/* Header */}
       <Header
         user={user}
+        isStaff={isStaff}
         currentPath={currentPath}
         onNavigate={navigate}
         onSignOut={handleSignOut}
@@ -941,6 +997,9 @@ function AppContent() {
             : 'mx-auto max-w-6xl px-4 sm:px-6 py-6 sm:py-8'
         }
       >
+        {supabase && user && activeWorkspace && !isLoading && !isFullBleedPublicPage && (
+          <TeamInviteBanner userId={user.id} onJoined={handleSwitchWorkspace} />
+        )}
         {renderCurrentView()}
       </main>
     </div>

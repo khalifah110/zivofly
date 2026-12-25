@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Mail,
   Trash2,
@@ -16,6 +16,9 @@ import { toast } from 'sonner';
 import { User, Agent, ChannelConnection, OwnerWorkspace } from '../types';
 import { apiFetch } from '../lib/api';
 import { DeleteAccountModal } from '../components/DeleteAccountModal';
+import { TeamSection } from '../components/TeamSection';
+import { MyWorkspace, displayWorkspaceName, listMyWorkspaces } from '../lib/team';
+import { supabase } from '../lib/supabaseClient';
 
 interface ProfilePageProps {
   user: User | null;
@@ -24,6 +27,8 @@ interface ProfilePageProps {
   activeWorkspace?: OwnerWorkspace | null;
   workspaceRecoveryError?: string | null;
   onRetryWorkspace?: () => void;
+  onSwitchWorkspace: (workspaceId: string) => void;
+  onLeftWorkspace: () => void;
   onUserUpdated: (updatedUser: User) => void;
   onAccountDeleted: () => void;
   onNavigate: (path: string) => void;
@@ -37,11 +42,30 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   activeWorkspace = null,
   workspaceRecoveryError = null,
   onRetryWorkspace,
+  onSwitchWorkspace,
+  onLeftWorkspace,
   onUserUpdated,
   onAccountDeleted,
   onNavigate,
   onSignOut,
 }) => {
+  const isStaff = activeWorkspace?.role === 'member';
+
+  // Own workspace plus any team joined as staff
+  const [workspaces, setWorkspaces] = useState<MyWorkspace[]>([]);
+  useEffect(() => {
+    if (!supabase || !activeWorkspace?.id) return;
+    let cancelled = false;
+    listMyWorkspaces()
+      .then((rows) => {
+        if (!cancelled) setWorkspaces(rows || []);
+      })
+      .catch((err) => console.warn('[Zivofly] Could not list workspaces:', err));
+    return () => {
+      cancelled = true;
+    };
+  }, [activeWorkspace?.id]);
+
   // Form edit states
   const resolveCleanBusinessName = (u: User | null) => {
     if (!u?.businessName) return '';
@@ -89,6 +113,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
     const nameChanged = trimmedName !== savedName;
     const bizChanged = trimmedBiz !== savedBiz;
     const workspaceNeedsSync =
+      !isStaff &&
       Boolean(activeWorkspace?.id) &&
       hasEnteredValidBusinessName(trimmedBiz) &&
       activeWorkspace?.name !== trimmedBiz;
@@ -269,6 +294,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
               </p>
             </div>
 
+            {!isStaff && (
             <div className="space-y-1.5">
               <label htmlFor="profile-business-name" className="text-xs font-bold text-foreground">
                 Business Name
@@ -285,6 +311,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                 />
               </div>
             </div>
+            )}
 
             <div className="pt-3 border-t border-border flex justify-end">
               <button
@@ -345,6 +372,28 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
               </div>
             )}
 
+            {activeWorkspace && workspaces.length > 1 && (
+              <div className="space-y-1.5">
+                <label htmlFor="workspace-switcher" className="text-xs font-bold text-foreground">
+                  Switch workspace
+                </label>
+                <select
+                  id="workspace-switcher"
+                  value={activeWorkspace.id}
+                  onChange={(e) => onSwitchWorkspace(e.target.value)}
+                  className="w-full rounded-xl border border-input bg-card px-3.5 py-2.5 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary shadow-2xs font-medium cursor-pointer"
+                >
+                  {workspaces.map((ws) => (
+                    <option key={ws.workspace_id} value={ws.workspace_id}>
+                      {displayWorkspaceName(ws)} ({ws.member_role === 'owner' ? 'owner' : 'staff'})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {!isStaff && (
+            <>
             <div className="grid grid-cols-2 gap-3">
               <div
                 onClick={() => onNavigate('/agents')}
@@ -398,9 +447,15 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                 Billing
               </button>
             </div>
+            </>
+            )}
           </div>
         </div>
       </div>
+
+      {supabase && activeWorkspace && (
+        <TeamSection workspace={activeWorkspace} onLeft={onLeftWorkspace} />
+      )}
 
       {/* ============================================================ */}
       {/* DANGER ZONE: ACCOUNT DELETION                                */}

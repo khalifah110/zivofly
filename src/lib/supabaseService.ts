@@ -28,6 +28,7 @@ import {
   WhatsAppDisconnectResult,
 } from '../types';
 import { isCorruptedDocxText } from './fileTextExtractor';
+import { displayWorkspaceName, leaveWorkspace, listMyWorkspaces } from './team';
 
 export const CONFIG_DOC_TITLE = '__agent_extended_config__';
 const ACTIVE_WORKSPACE_STORAGE_PREFIX = 'zivofly_active_workspace_v1_';
@@ -208,7 +209,23 @@ async function userHasWorkspaceAccess(
 }
 
 /**
- * Resolves the signed-in owner's workspace using `workspaces` and `workspace_members` owner links,
+ * Picks the workspace to open when the user has not chosen one on this device: their own workspace,
+ * unless it is still empty and they have joined someone's team. Returns `null` to use the normal
+ * owner lookup.
+ */
+async function pickJoinedWorkspaceId(): Promise<string | null> {
+  try {
+    const workspaces = (await listMyWorkspaces()) || [];
+    if (workspaces.some((w) => w.member_role === 'owner' && w.in_use)) return null;
+    return workspaces.find((w) => w.member_role === 'member')?.workspace_id || null;
+  } catch (err) {
+    console.warn('[Zivofly] Could not list team workspaces:', err);
+    return null;
+  }
+}
+
+/**
+ * Resolves the workspace the user has open (their own, or a team they joined) using `workspaces` and `workspace_members` owner links,
  * provisioning an owner workspace if needed. Returns `null` if no workspace can be resolved.
  */
 export async function getOwnerWorkspace(
@@ -245,6 +262,44 @@ export async function getOwnerWorkspace(
   };
 
   try {
+    const selectedId =
+      workspaceCache.get(userId) ||
+      getStoredActiveWorkspaceId(userId) ||
+      (await pickJoinedWorkspaceId());
+
+    if (selectedId) {
+      const { data: selectedWs, error: selectedErr } = await supabase
+        .from('workspaces')
+        .select('id, name, owner_user_id, status')
+        .eq('id', selectedId)
+        .maybeSingle();
+      // A network error must not silently move the user to another workspace
+      if (selectedErr) throw selectedErr;
+
+      if (selectedWs?.id && selectedWs.owner_user_id === userId) {
+        return {
+          id: selectedWs.id,
+          name: await resolveOwnerWorkspaceName(selectedWs.name, selectedWs.id),
+          ownerUserId: userId,
+          status: selectedWs.status || 'active',
+          role: 'owner',
+        };
+      }
+
+      if (selectedWs?.id) {
+        return {
+          id: selectedWs.id,
+          name: displayWorkspaceName({ name: selectedWs.name, member_role: 'member' }),
+          ownerUserId: selectedWs.owner_user_id,
+          status: selectedWs.status || 'active',
+          role: 'member',
+        };
+      }
+
+      // No longer in that team: forget it and open the user's own workspace.
+      clearActiveWorkspaceCache(userId);
+    }
+
     const { data: ownedRows } = await supabase
       .from('workspaces')
       .select('id, name, owner_user_id, status')
@@ -259,6 +314,7 @@ export async function getOwnerWorkspace(
         name: await resolveOwnerWorkspaceName(ownedWs.name, ownedWs.id),
         ownerUserId: ownedWs.owner_user_id || userId,
         status: ownedWs.status || 'active',
+        role: 'owner',
       };
     }
 
@@ -277,11 +333,16 @@ export async function getOwnerWorkspace(
         .maybeSingle();
 
       if (linkedWs?.id) {
+        const role = linkedWs.owner_user_id === userId ? 'owner' : 'member';
         return {
           id: linkedWs.id,
-          name: await resolveOwnerWorkspaceName(linkedWs.name, linkedWs.id),
+          name:
+            role === 'owner'
+              ? await resolveOwnerWorkspaceName(linkedWs.name, linkedWs.id)
+              : displayWorkspaceName({ name: linkedWs.name, member_role: role }),
           ownerUserId: linkedWs.owner_user_id || userId,
           status: linkedWs.status || 'active',
+          role,
         };
       }
     }
@@ -299,6 +360,7 @@ export async function getOwnerWorkspace(
         name: await resolveOwnerWorkspaceName(wsRow?.name, createdWsId),
         ownerUserId: wsRow?.owner_user_id || userId,
         status: wsRow?.status || 'active',
+        role: 'owner',
       };
     }
   } catch (err) {
@@ -332,6 +394,13 @@ export async function getOrCreateUserWorkspace(
       workspaceCache.set(userId, storedActive);
       return storedActive;
     }
+  }
+
+  // A staff member whose own workspace is still empty starts in the team they joined
+  const joinedWorkspaceId = await pickJoinedWorkspaceId();
+  if (joinedWorkspaceId) {
+    setActiveWorkspaceId(userId, joinedWorkspaceId);
+    return joinedWorkspaceId;
   }
 
   // 1. Check workspaces owned by this user
@@ -955,8 +1024,13 @@ export async function deleteSupabaseAccount(): Promise<void> {
   if (!userId) return;
 
   try {
-    const workspaceId = await getOrCreateUserWorkspace(userId).catch(() => null);
-    if (workspaceId) {
+    // Delete only the user's OWN workspace, never a team they joined as staff
+    const { data: ownedRows, error: ownedErr } = await supabase
+      .from('workspaces')
+      .select('id')
+      .eq('owner_user_id', userId);
+    if (ownedErr) throw ownedErr;
+    for (const { id: workspaceId } of ownedRows || []) {
       await supabase.from('messages').delete().eq('workspace_id', workspaceId);
       await supabase.from('conversations').delete().eq('workspace_id', workspaceId);
       await supabase.from('knowledge_documents').delete().eq('workspace_id', workspaceId);
@@ -965,6 +1039,10 @@ export async function deleteSupabaseAccount(): Promise<void> {
       await supabase.from('agents').delete().eq('workspace_id', workspaceId);
       await supabase.from('workspace_members').delete().eq('workspace_id', workspaceId);
       await supabase.from('workspaces').delete().eq('id', workspaceId);
+    }
+    const joined = await listMyWorkspaces().catch(() => []);
+    for (const team of joined.filter((w) => w.member_role === 'member')) {
+      await leaveWorkspace(team.workspace_id);
     }
     await supabase.from('profiles').delete().eq('id', userId);
   } catch (err) {
