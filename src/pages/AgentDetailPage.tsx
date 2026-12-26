@@ -95,6 +95,9 @@ import {
 } from '../components/HumanHandoffSection';
 import { GoogleDocsLogo, TikTokLogo } from '../components/BrandLogos';
 
+// Accounts whose Test Agent uses the new AI brain (zivofly_brain). Every other account uses zivofy_ai.
+const NEW_BRAIN_WORKSPACES = ['03e53885-7796-4e76-80b1-0eec4566e667'];
+
 interface AgentDetailPageProps {
   agentId: string;
   agents: Agent[];
@@ -1933,7 +1936,8 @@ export const AgentDetailPage: React.FC<AgentDetailPageProps> = ({
         conversation_id: activeConvId,
       };
 
-      const { data, error } = await supabase.functions.invoke('zivofy_ai', {
+      const brain = NEW_BRAIN_WORKSPACES.includes(workspace_id) ? 'zivofly_brain' : 'zivofy_ai';
+      const { data, error } = await supabase.functions.invoke(brain, {
         body: chatRequestBody,
         headers: {
           Authorization: `Bearer ${accessToken}`,
