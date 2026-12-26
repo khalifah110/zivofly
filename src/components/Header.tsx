@@ -16,6 +16,8 @@ import { useTheme } from '../context/ThemeContext';
 
 interface HeaderProps {
   user: User | null;
+  /** Staff see only Inbox and Profile. */
+  isStaff?: boolean;
   currentPath: string;
   onNavigate: (path: string) => void;
   onSignOut: () => void;
@@ -23,6 +25,7 @@ interface HeaderProps {
 
 export const Header: React.FC<HeaderProps> = ({
   user,
+  isStaff = false,
   currentPath,
   onNavigate,
   onSignOut,
@@ -55,33 +58,37 @@ export const Header: React.FC<HeaderProps> = ({
 
           {user ? (
             <nav className="hidden items-center gap-1 sm:flex">
-              <button
-                type="button"
-                onClick={() => onNavigate('/dashboard')}
-                className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm transition-colors cursor-pointer ${
-                  currentPath === '/dashboard' ||
-                  currentPath.startsWith('/channels/') ||
-                  currentPath.startsWith('/connect/')
-                    ? 'bg-accent text-foreground font-medium'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                <LayoutGrid className="size-4" />
-                <span>Channels</span>
-              </button>
+              {!isStaff && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('/dashboard')}
+                  className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm transition-colors cursor-pointer ${
+                    currentPath === '/dashboard' ||
+                    currentPath.startsWith('/channels/') ||
+                    currentPath.startsWith('/connect/')
+                      ? 'bg-accent text-foreground font-medium'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  <LayoutGrid className="size-4" />
+                  <span>Channels</span>
+                </button>
+              )}
 
-              <button
-                type="button"
-                onClick={() => onNavigate('/agents')}
-                className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm transition-colors cursor-pointer ${
-                  currentPath.startsWith('/agents')
-                    ? 'bg-accent text-foreground font-medium'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                <Bot className="size-4" />
-                <span>Agents</span>
-              </button>
+              {!isStaff && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('/agents')}
+                  className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm transition-colors cursor-pointer ${
+                    currentPath.startsWith('/agents')
+                      ? 'bg-accent text-foreground font-medium'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  <Bot className="size-4" />
+                  <span>Agents</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -96,18 +103,20 @@ export const Header: React.FC<HeaderProps> = ({
                 <span>Inbox</span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => onNavigate('/billing')}
-                className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm transition-colors cursor-pointer ${
-                  currentPath === '/billing' || currentPath === '/billing-tokens'
-                    ? 'bg-accent text-foreground font-medium'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                <Coins className="size-4 text-emerald-600 dark:text-emerald-400" />
-                <span>Billing</span>
-              </button>
+              {!isStaff && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('/billing')}
+                  className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm transition-colors cursor-pointer ${
+                    currentPath === '/billing' || currentPath === '/billing-tokens'
+                      ? 'bg-accent text-foreground font-medium'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  <Coins className="size-4 text-emerald-600 dark:text-emerald-400" />
+                  <span>Billing</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -282,33 +291,37 @@ export const Header: React.FC<HeaderProps> = ({
                 Navigation
               </div>
 
-              <button
-                type="button"
-                onClick={() => handleMobileNavClick('/dashboard')}
-                className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors cursor-pointer ${
-                  currentPath === '/dashboard' ||
-                  currentPath.startsWith('/channels/') ||
-                  currentPath.startsWith('/connect/')
-                    ? 'bg-primary/10 text-primary'
-                    : 'text-foreground hover:bg-accent'
-                }`}
-              >
-                <LayoutGrid className="size-4.5 text-primary" />
-                <span>Channels</span>
-              </button>
+              {!isStaff && (
+                <button
+                  type="button"
+                  onClick={() => handleMobileNavClick('/dashboard')}
+                  className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors cursor-pointer ${
+                    currentPath === '/dashboard' ||
+                    currentPath.startsWith('/channels/') ||
+                    currentPath.startsWith('/connect/')
+                      ? 'bg-primary/10 text-primary'
+                      : 'text-foreground hover:bg-accent'
+                  }`}
+                >
+                  <LayoutGrid className="size-4.5 text-primary" />
+                  <span>Channels</span>
+                </button>
+              )}
 
-              <button
-                type="button"
-                onClick={() => handleMobileNavClick('/agents')}
-                className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors cursor-pointer ${
-                  currentPath.startsWith('/agents')
-                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                    : 'text-foreground hover:bg-accent'
-                }`}
-              >
-                <Bot className="size-4.5 text-emerald-600 dark:text-emerald-400" />
-                <span>Agents</span>
-              </button>
+              {!isStaff && (
+                <button
+                  type="button"
+                  onClick={() => handleMobileNavClick('/agents')}
+                  className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors cursor-pointer ${
+                    currentPath.startsWith('/agents')
+                      ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                      : 'text-foreground hover:bg-accent'
+                  }`}
+                >
+                  <Bot className="size-4.5 text-emerald-600 dark:text-emerald-400" />
+                  <span>Agents</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -323,18 +336,20 @@ export const Header: React.FC<HeaderProps> = ({
                 <span>Inbox</span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => handleMobileNavClick('/billing')}
-                className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors cursor-pointer ${
-                  currentPath === '/billing' || currentPath === '/billing-tokens'
-                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-semibold'
-                    : 'text-foreground hover:bg-accent'
-                }`}
-              >
-                <Coins className="size-4.5 text-emerald-600 dark:text-emerald-400" />
-                <span>Billing</span>
-              </button>
+              {!isStaff && (
+                <button
+                  type="button"
+                  onClick={() => handleMobileNavClick('/billing')}
+                  className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors cursor-pointer ${
+                    currentPath === '/billing' || currentPath === '/billing-tokens'
+                      ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-semibold'
+                      : 'text-foreground hover:bg-accent'
+                  }`}
+                >
+                  <Coins className="size-4.5 text-emerald-600 dark:text-emerald-400" />
+                  <span>Billing</span>
+                </button>
+              )}
 
               <button
                 type="button"

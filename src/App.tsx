@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Toaster, toast } from 'sonner';
-import { AlertTriangle, Loader2, RefreshCw, LogOut, User as UserIcon } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { Header } from './components/Header';
 import { LandingPage } from './pages/LandingPage';
 import { AuthPage } from './pages/AuthPage';
@@ -33,6 +33,9 @@ import {
   saveWorkspaceNameHint,
   setActiveWorkspaceId,
 } from './lib/supabaseService';
+import { acceptRememberedInvite } from './lib/team';
+import { NoWorkspaceCard } from './components/NoWorkspaceCard';
+import { TeamInviteBanner } from './components/TeamInviteBanner';
 import { filterVisibleInboxConversations } from './lib/hiddenInboxConversations';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
 
@@ -53,6 +56,25 @@ function isWorkspaceProtectedRoute(path: string): boolean {
     path === '/billing' ||
     path === '/billing-tokens'
   );
+}
+
+function isPublicRoute(path: string): boolean {
+  return (
+    path === '/' ||
+    path === '/auth' ||
+    path === '/reset-password' ||
+    path === '/privacy' ||
+    path === '/privacy-policy' ||
+    path === '/terms' ||
+    path === '/terms-of-service' ||
+    path === '/support' ||
+    path === '/contact'
+  );
+}
+
+/** Staff only answer chats. The database enforces this too; here we just hide the owner's pages. */
+function isStaffRoute(path: string): boolean {
+  return path === '/inbox' || path === '/profile' || isPublicRoute(path);
 }
 
 function AppContent() {
@@ -109,6 +131,27 @@ function AppContent() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const finishInvite = async (userId: string, email: string) => {
+    try {
+      const outcome = await acceptRememberedInvite(email);
+      if (outcome?.status === 'joined') {
+        setActiveWorkspaceId(userId, outcome.workspaceId);
+        toast.success(`You joined ${outcome.teamName}`);
+      } else if (outcome?.status === 'wrong_email') {
+        toast.error(
+          `The team invite is for ${outcome.invitedEmail}, but you signed in with ${email}. Sign out, then sign in with ${outcome.invitedEmail}.`,
+          { duration: Infinity, closeButton: true }
+        );
+      } else if (outcome?.status === 'closed') {
+        toast.error('This team invite is no longer open. Ask the owner to invite you again.', {
+          duration: 10000,
+        });
+      }
+    } catch (err) {
+      console.warn('[Zivofly] Could not finish the team invite:', err);
+    }
+  };
+
   // Initial data loading
   const loadData = async (options?: { showLoading?: boolean }) => {
     const shouldShowLoading = options?.showLoading ?? true;
@@ -154,6 +197,9 @@ function AppContent() {
           avatarUrl:
             authUser.user_metadata?.avatar_url || authUser.user_metadata?.picture,
         };
+
+        // Before opening any workspace, so an invited person starts in the team they joined
+        await finishInvite(authUser.id, authUser.email || '');
 
         try {
           resolvedWorkspace = await getOwnerWorkspace(authUser.id);
@@ -361,6 +407,41 @@ function AppContent() {
     }
   }, [isLoading, currentPath, user, agents]);
 
+  const isStaff = activeWorkspace?.role === 'member';
+
+  // Staff always land in the Inbox, even from an old link to an owner page
+  useEffect(() => {
+    if (!user || !isStaff || isStaffRoute(currentPath)) return;
+    window.history.replaceState({}, '', '/inbox');
+    setCurrentPath('/inbox');
+  }, [user, isStaff, currentPath]);
+
+  // An invite link opened by someone already signed in with that email goes straight to the app
+  useEffect(() => {
+    if (!user || currentPath !== '/auth') return;
+    const params = new URLSearchParams(window.location.search);
+    if (!params.has('invite')) return;
+    if ((params.get('email') || '').toLowerCase() !== (user.email || '').toLowerCase()) return;
+    window.history.replaceState({}, '', '/dashboard');
+    setCurrentPath('/dashboard');
+  }, [user, currentPath]);
+
+  const handleSwitchWorkspace = (workspaceId: string) => {
+    if (!user || workspaceId === activeWorkspace?.id) return;
+    setActiveWorkspaceId(user.id, workspaceId);
+    setActiveWorkspace(null);
+    navigate('/dashboard');
+    void loadData({ showLoading: true });
+  };
+
+  const handleLeftWorkspace = () => {
+    if (!user) return;
+    clearActiveWorkspaceCache(user.id);
+    setActiveWorkspace(null);
+    navigate('/dashboard');
+    void loadData({ showLoading: true });
+  };
+
   // Handlers for state updates
   const handleSignOut = async () => {
     try {
@@ -444,6 +525,8 @@ function AppContent() {
           const ct = convsRes.headers.get('content-type');
           if (ct?.includes('application/json')) {
             const cvData = await convsRes.json();
+            // Ignore a late answer for a workspace the user has already switched away from
+            if (lastWorkspaceIdRef.current !== effectiveWorkspaceId) return;
             const loadedConversations: Conversation[] = Array.isArray(
               cvData.conversations
             )
@@ -674,49 +757,18 @@ function AppContent() {
       currentPath !== '/profile'
     ) {
       return (
-        <div className="mx-auto max-w-lg py-12">
-          <div className="surface-card p-6 sm:p-8 text-center space-y-5">
-            <div className="mx-auto size-12 rounded-2xl bg-amber-500/10 border border-amber-500/25 flex items-center justify-center text-amber-600 dark:text-amber-400">
-              <AlertTriangle className="size-6" />
-            </div>
-            <div className="space-y-2">
-              <h1 className="text-2xl font-medium tracking-tight text-foreground">
-                Workspace Recovery Needed
-              </h1>
-              <p className="text-sm text-muted-foreground leading-relaxed">
-                {workspaceRecoveryError ||
-                  'Your account is signed in, but we could not locate or provision an owner workspace for your account.'}
-              </p>
-            </div>
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-2">
-              <button
-                type="button"
-                onClick={() => void loadData()}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-primary-foreground hover:opacity-95 transition-opacity cursor-pointer"
-              >
-                <RefreshCw className="size-3.5" />
-                <span>Retry Workspace Setup</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('/profile')}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-xs font-semibold text-foreground hover:bg-accent transition-colors cursor-pointer"
-              >
-                <UserIcon className="size-3.5" />
-                <span>Account Profile</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleSignOut()}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-accent transition-colors cursor-pointer"
-              >
-                <LogOut className="size-3.5" />
-                <span>Sign out</span>
-              </button>
-            </div>
-          </div>
-        </div>
+        <NoWorkspaceCard
+          error={workspaceRecoveryError}
+          onRetry={() => void loadData()}
+          onCreated={handleSwitchWorkspace}
+          onNavigate={navigate}
+          onSignOut={() => void handleSignOut()}
+        />
       );
+    }
+
+    if (isStaff && !isStaffRoute(currentPath)) {
+      return null;
     }
 
     if (currentPath === '/dashboard') {
@@ -811,6 +863,8 @@ function AppContent() {
           activeWorkspace={activeWorkspace}
           workspaceRecoveryError={workspaceRecoveryError}
           onRetryWorkspace={() => void loadData()}
+          onSwitchWorkspace={handleSwitchWorkspace}
+          onLeftWorkspace={handleLeftWorkspace}
           onUserUpdated={(updated) => {
             setUser(updated);
             const updatedBiz =
@@ -819,6 +873,7 @@ function AppContent() {
                 : '';
             if (
               activeWorkspace &&
+              !isStaff &&
               updatedBiz &&
               updatedBiz !== 'My Business' &&
               updatedBiz !== 'My Workspace'
@@ -853,48 +908,13 @@ function AppContent() {
     if (user) {
       if (supabase && !activeWorkspace) {
         return (
-          <div className="mx-auto max-w-lg py-12">
-            <div className="surface-card p-6 sm:p-8 text-center space-y-5">
-              <div className="mx-auto size-12 rounded-2xl bg-amber-500/10 border border-amber-500/25 flex items-center justify-center text-amber-600 dark:text-amber-400">
-                <AlertTriangle className="size-6" />
-              </div>
-              <div className="space-y-2">
-                <h1 className="text-2xl font-medium tracking-tight text-foreground">
-                  Workspace Recovery Needed
-                </h1>
-                <p className="text-sm text-muted-foreground leading-relaxed">
-                  {workspaceRecoveryError ||
-                    'Your account is signed in, but we could not locate or provision an owner workspace for your account.'}
-                </p>
-              </div>
-              <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-2">
-                <button
-                  type="button"
-                  onClick={() => void loadData()}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-primary-foreground hover:opacity-95 transition-opacity cursor-pointer"
-                >
-                  <RefreshCw className="size-3.5" />
-                  <span>Retry Workspace Setup</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => navigate('/profile')}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-xs font-semibold text-foreground hover:bg-accent transition-colors cursor-pointer"
-                >
-                  <UserIcon className="size-3.5" />
-                  <span>Account Profile</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleSignOut()}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-accent transition-colors cursor-pointer"
-                >
-                  <LogOut className="size-3.5" />
-                  <span>Sign out</span>
-                </button>
-              </div>
-            </div>
-          </div>
+          <NoWorkspaceCard
+            error={workspaceRecoveryError}
+            onRetry={() => void loadData()}
+            onCreated={handleSwitchWorkspace}
+            onNavigate={navigate}
+            onSignOut={() => void handleSignOut()}
+          />
         );
       }
 
@@ -910,24 +930,16 @@ function AppContent() {
     return <LandingPage onNavigate={navigate} isAuthenticated={false} />;
   };
 
-  const isFullBleedPublicPage =
-    currentPath === '/' ||
-    currentPath === '/auth' ||
-    currentPath === '/reset-password' ||
-    currentPath === '/privacy' ||
-    currentPath === '/privacy-policy' ||
-    currentPath === '/terms' ||
-    currentPath === '/terms-of-service' ||
-    currentPath === '/support' ||
-    currentPath === '/contact';
+  const isFullBleedPublicPage = isPublicRoute(currentPath);
 
   return (
-    <div className="min-h-screen bg-background text-foreground antialiased font-sans selection:bg-primary/20 selection:text-primary transition-colors">
+    <div className="min-h-screen bg-background text-foreground antialiased font-sans transition-colors">
       <Toaster position="top-right" richColors theme={theme as 'light' | 'dark'} />
 
       {/* Header */}
       <Header
         user={user}
+        isStaff={isStaff}
         currentPath={currentPath}
         onNavigate={navigate}
         onSignOut={handleSignOut}
@@ -941,6 +953,9 @@ function AppContent() {
             : 'mx-auto max-w-6xl px-4 sm:px-6 py-6 sm:py-8'
         }
       >
+        {supabase && user && !isLoading && !isFullBleedPublicPage && (
+          <TeamInviteBanner userId={user.id} onJoined={handleSwitchWorkspace} />
+        )}
         {renderCurrentView()}
       </main>
     </div>

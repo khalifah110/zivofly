@@ -5,6 +5,8 @@ export interface OwnerWorkspace {
   name: string;
   ownerUserId?: string;
   status?: string;
+  /** 'member' = staff invited by the owner: Inbox and own profile only. */
+  role?: 'owner' | 'member';
 }
 
 export interface User {
