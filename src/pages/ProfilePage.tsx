@@ -17,7 +17,7 @@ import { User, Agent, ChannelConnection, OwnerWorkspace } from '../types';
 import { apiFetch } from '../lib/api';
 import { DeleteAccountModal } from '../components/DeleteAccountModal';
 import { CreateWorkspaceButton } from '../components/CreateWorkspaceButton';
-import { TeamSection } from '../components/TeamSection';
+import { TeamInviteBar, TeamSection } from '../components/TeamSection';
 import { MyWorkspace, displayWorkspaceName, listMyWorkspaces } from '../lib/team';
 import { supabase } from '../lib/supabaseClient';
 
@@ -80,6 +80,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   const [name, setName] = useState(user?.name || '');
   const [businessName, setBusinessName] = useState(() => resolveCleanBusinessName(user));
   const [isSaving, setIsSaving] = useState(false);
+  const [teamRefreshKey, setTeamRefreshKey] = useState(0);
 
   // Deletion modal state
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
@@ -314,6 +315,13 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
             </div>
             )}
 
+            {supabase && activeWorkspace && !isStaff && (
+              <TeamInviteBar
+                workspace={activeWorkspace}
+                onInvited={() => setTeamRefreshKey((key) => key + 1)}
+              />
+            )}
+
             <div className="pt-3 border-t border-border flex justify-end">
               <button
                 type="submit"
@@ -325,10 +333,6 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
               </button>
             </div>
           </form>
-
-          {supabase && activeWorkspace && (
-            <TeamSection workspace={activeWorkspace} onLeft={onLeftWorkspace} />
-          )}
         </div>
 
         {/* Workspace Quick Overview & Actions (5 cols) */}
@@ -464,6 +468,14 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
             </>
             )}
           </div>
+
+          {supabase && activeWorkspace && (
+            <TeamSection
+              workspace={activeWorkspace}
+              refreshKey={teamRefreshKey}
+              onLeft={onLeftWorkspace}
+            />
+          )}
         </div>
       </div>
 

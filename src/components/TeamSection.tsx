@@ -14,22 +14,106 @@ import {
   removeTeamMember,
 } from '../lib/team';
 
+interface TeamInviteBarProps {
+  workspace: OwnerWorkspace;
+  onInvited: () => void;
+}
+
 interface TeamSectionProps {
   workspace: OwnerWorkspace;
+  /** Changes when a new invite is made, to load the list again. */
+  refreshKey: number;
   onLeft: () => void;
 }
+
+type InviteLink = Pick<TeamInvite, 'invite_id' | 'email'>;
 
 const smallButtonClass =
   'inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground hover:bg-accent transition-colors cursor-pointer disabled:opacity-50';
 
-export const TeamSection: React.FC<TeamSectionProps> = ({ workspace, onLeft }) => {
+const copyInviteLink = async (invite: InviteLink) => {
+  try {
+    await navigator.clipboard.writeText(buildInviteLink(invite));
+    toast.success('Invite link copied. Send it to your staff.');
+  } catch {
+    toast.error('Could not copy the link. Use the WhatsApp button instead.');
+  }
+};
+
+const whatsAppShareUrl = (invite: InviteLink, teamName: string) =>
+  `https://wa.me/?text=${encodeURIComponent(
+    `You are invited to join ${teamName} on Zivofly. Open this link and use the email ${invite.email}: ${buildInviteLink(invite)}`
+  )}`;
+
+/** One line inside the profile form, so it is not a form of its own. */
+export const TeamInviteBar: React.FC<TeamInviteBarProps> = ({ workspace, onInvited }) => {
+  const [email, setEmail] = useState('');
+  const [isInviting, setIsInviting] = useState(false);
+
+  const handleInvite = async () => {
+    const trimmed = email.trim().toLowerCase();
+    if (!trimmed || isInviting) return;
+    setIsInviting(true);
+    try {
+      const inviteId = await createTeamInvite(workspace.id, trimmed);
+      setEmail('');
+      toast.success('Invite created. Now send the link to your staff.', {
+        duration: 10000,
+        action: {
+          label: 'Copy link',
+          onClick: () => void copyInviteLink({ invite_id: inviteId, email: trimmed }),
+        },
+      });
+      onInvited();
+    } catch (err: any) {
+      toast.error(err?.message || 'Could not create the invite');
+    } finally {
+      setIsInviting(false);
+    }
+  };
+
+  return (
+    <div className="space-y-1.5">
+      <label htmlFor="team-invite-email" className="text-xs font-bold text-foreground">
+        Invite your team
+      </label>
+      <div className="relative">
+        <Mail className="size-3.5 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <input
+          id="team-invite-email"
+          type="text"
+          inputMode="email"
+          autoComplete="off"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter') return;
+            e.preventDefault();
+            void handleInvite();
+          }}
+          placeholder="Staff email address"
+          className="w-full rounded-xl border border-input bg-card pl-9 pr-24 py-2.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary shadow-2xs font-medium"
+        />
+        <button
+          type="button"
+          disabled={isInviting}
+          onClick={() => void handleInvite()}
+          className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex items-center justify-center gap-1.5 rounded-lg bg-primary text-primary-foreground px-3 py-1.5 text-xs font-semibold hover:opacity-95 transition-opacity cursor-pointer disabled:opacity-50"
+        >
+          {isInviting ? <Loader2 className="size-3.5 animate-spin" /> : <UserPlus className="size-3.5" />}
+          <span>Invite</span>
+        </button>
+      </div>
+    </div>
+  );
+};
+
+export const TeamSection: React.FC<TeamSectionProps> = ({ workspace, refreshKey, onLeft }) => {
   const isOwner = workspace.role !== 'member';
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [invites, setInvites] = useState<TeamInvite[]>([]);
-  const [email, setEmail] = useState('');
   const [isLoading, setIsLoading] = useState(isOwner);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [isInviting, setIsInviting] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   // Removing or leaving needs a second click on "Yes"
   const [confirmId, setConfirmId] = useState<string | null>(null);
@@ -40,7 +124,7 @@ export const TeamSection: React.FC<TeamSectionProps> = ({ workspace, onLeft }) =
         listTeamMembers(workspace.id),
         listTeamInvites(workspace.id),
       ]);
-      setMembers(memberRows || []);
+      setMembers((memberRows || []).filter((m) => m.member_role !== 'owner'));
       setInvites(inviteRows || []);
       setLoadError(null);
     } catch (err) {
@@ -53,38 +137,7 @@ export const TeamSection: React.FC<TeamSectionProps> = ({ workspace, onLeft }) =
 
   useEffect(() => {
     if (isOwner) void loadTeam();
-  }, [isOwner, loadTeam]);
-
-  const copyInviteLink = async (invite: TeamInvite) => {
-    try {
-      await navigator.clipboard.writeText(buildInviteLink(invite));
-      toast.success('Invite link copied. Send it to your staff.');
-    } catch {
-      toast.error('Could not copy the link. Use the WhatsApp button instead.');
-    }
-  };
-
-  const whatsAppShareUrl = (invite: TeamInvite) =>
-    `https://wa.me/?text=${encodeURIComponent(
-      `You are invited to join ${workspace.name} on Zivofly. Open this link and use the email ${invite.email}: ${buildInviteLink(invite)}`
-    )}`;
-
-  const handleInvite = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = email.trim().toLowerCase();
-    if (!trimmed) return;
-    setIsInviting(true);
-    try {
-      await createTeamInvite(workspace.id, trimmed);
-      setEmail('');
-      toast.success('Invite created. Now send the link to your staff.');
-      await loadTeam();
-    } catch (err: any) {
-      toast.error(err?.message || 'Could not create the invite');
-    } finally {
-      setIsInviting(false);
-    }
-  };
+  }, [isOwner, loadTeam, refreshKey]);
 
   const runAction = async (id: string, action: () => Promise<unknown>, done: string) => {
     setBusyId(id);
@@ -126,7 +179,7 @@ export const TeamSection: React.FC<TeamSectionProps> = ({ workspace, onLeft }) =
 
   if (!isOwner) {
     return (
-      <div className="border-t border-border pt-5 flex flex-wrap items-center justify-between gap-4">
+      <div className="surface-card p-6 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <Users className="size-5 text-primary shrink-0" />
           <div>
@@ -152,38 +205,10 @@ export const TeamSection: React.FC<TeamSectionProps> = ({ workspace, onLeft }) =
   }
 
   return (
-    <div id="team-section" className="border-t border-border pt-5 space-y-4">
-      <div>
-        <h3 className="text-sm font-bold text-foreground">Invite your team</h3>
-        <p className="mt-1 text-xs text-muted-foreground leading-relaxed">
-          Invite staff to answer customer chats in your Inbox. Staff cannot see billing or change your
-          agents and channels.
-        </p>
-      </div>
-
-      <form onSubmit={handleInvite} className="flex flex-col sm:flex-row gap-2.5">
-        <div className="relative flex-1">
-          <Mail className="size-3.5 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            id="team-invite-email"
-            type="email"
-            required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="Staff email address"
-            aria-label="Staff email address"
-            className="w-full rounded-xl border border-input bg-card pl-9 pr-3.5 py-2.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary shadow-2xs font-medium"
-          />
-        </div>
-        <button
-          type="submit"
-          disabled={isInviting}
-          className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground px-5 py-2.5 text-xs font-semibold shadow-2xs transition-colors cursor-pointer disabled:opacity-50"
-        >
-          {isInviting ? <Loader2 className="size-3.5 animate-spin" /> : <UserPlus className="size-3.5" />}
-          <span>Invite</span>
-        </button>
-      </form>
+    <div id="team-section" className="surface-card p-6 space-y-4">
+      <h3 className="text-sm font-bold text-foreground uppercase tracking-wider text-muted-foreground">
+        Workspace Members
+      </h3>
 
       {isLoading ? (
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -192,6 +217,10 @@ export const TeamSection: React.FC<TeamSectionProps> = ({ workspace, onLeft }) =
         </div>
       ) : loadError ? (
         <p className="text-xs text-destructive">{loadError}</p>
+      ) : members.length + invites.length === 0 ? (
+        <p className="text-xs text-muted-foreground">
+          No members yet. Invite staff to answer customer chats in your Inbox.
+        </p>
       ) : (
         <div className="divide-y divide-border rounded-xl border border-border">
           {members.map((member) => (
@@ -205,11 +234,7 @@ export const TeamSection: React.FC<TeamSectionProps> = ({ workspace, onLeft }) =
                 </div>
                 <div className="text-[11px] text-muted-foreground truncate">{member.email}</div>
               </div>
-              {member.member_role === 'owner' ? (
-                <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
-                  Owner
-                </span>
-              ) : confirmId === member.user_id ? (
+              {confirmId === member.user_id ? (
                 renderConfirm('Remove this person?', member.user_id, async () => {
                   await runAction(
                     member.user_id,
@@ -244,7 +269,7 @@ export const TeamSection: React.FC<TeamSectionProps> = ({ workspace, onLeft }) =
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <a
-                  href={whatsAppShareUrl(invite)}
+                  href={whatsAppShareUrl(invite, workspace.name)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className={smallButtonClass}
