@@ -7,6 +7,8 @@ export interface OwnerWorkspace {
   status?: string;
   /** 'member' = staff invited by the owner: Inbox and own profile only. */
   role?: 'owner' | 'member';
+  /** The business picture. */
+  logoUrl?: string;
 }
 
 export interface User {

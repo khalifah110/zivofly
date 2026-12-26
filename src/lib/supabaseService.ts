@@ -28,7 +28,7 @@ import {
   WhatsAppDisconnectResult,
 } from '../types';
 import { isCorruptedDocxText } from './fileTextExtractor';
-import { displayWorkspaceName, leaveWorkspace, listMyWorkspaces } from './team';
+import { displayWorkspaceName, leaveWorkspace, listMyWorkspaces, businessPictureUrl, removeStoredPictures } from './team';
 
 export const CONFIG_DOC_TITLE = '__agent_extended_config__';
 const ACTIVE_WORKSPACE_STORAGE_PREFIX = 'zivofly_active_workspace_v1_';
@@ -270,7 +270,7 @@ export async function getOwnerWorkspace(
     if (selectedId) {
       const { data: selectedWs, error: selectedErr } = await supabase
         .from('workspaces')
-        .select('id, name, owner_user_id, status')
+        .select('id, name, owner_user_id, status, logo_path')
         .eq('id', selectedId)
         .maybeSingle();
       // A network error must not silently move the user to another workspace
@@ -282,6 +282,7 @@ export async function getOwnerWorkspace(
           name: await resolveOwnerWorkspaceName(selectedWs.name, selectedWs.id),
           ownerUserId: userId,
           status: selectedWs.status || 'active',
+          logoUrl: businessPictureUrl(selectedWs.logo_path),
           role: 'owner',
         };
       }
@@ -292,6 +293,7 @@ export async function getOwnerWorkspace(
           name: displayWorkspaceName({ name: selectedWs.name, member_role: 'member' }),
           ownerUserId: selectedWs.owner_user_id,
           status: selectedWs.status || 'active',
+          logoUrl: businessPictureUrl(selectedWs.logo_path),
           role: 'member',
         };
       }
@@ -302,7 +304,7 @@ export async function getOwnerWorkspace(
 
     const { data: ownedRows } = await supabase
       .from('workspaces')
-      .select('id, name, owner_user_id, status')
+      .select('id, name, owner_user_id, status, logo_path')
       .eq('owner_user_id', userId)
       .order('created_at', { ascending: true })
       .limit(1);
@@ -314,6 +316,7 @@ export async function getOwnerWorkspace(
         name: await resolveOwnerWorkspaceName(ownedWs.name, ownedWs.id),
         ownerUserId: ownedWs.owner_user_id || userId,
         status: ownedWs.status || 'active',
+        logoUrl: businessPictureUrl(ownedWs.logo_path),
         role: 'owner',
       };
     }
@@ -328,7 +331,7 @@ export async function getOwnerWorkspace(
     if (linkedWorkspaceId) {
       const { data: linkedWs } = await supabase
         .from('workspaces')
-        .select('id, name, owner_user_id, status')
+        .select('id, name, owner_user_id, status, logo_path')
         .eq('id', linkedWorkspaceId)
         .maybeSingle();
 
@@ -342,6 +345,7 @@ export async function getOwnerWorkspace(
               : displayWorkspaceName({ name: linkedWs.name, member_role: role }),
           ownerUserId: linkedWs.owner_user_id || userId,
           status: linkedWs.status || 'active',
+          logoUrl: businessPictureUrl(linkedWs.logo_path),
           role,
         };
       }
@@ -351,7 +355,7 @@ export async function getOwnerWorkspace(
     if (createdWsId) {
       const { data: wsRow } = await supabase
         .from('workspaces')
-        .select('id, name, owner_user_id, status')
+        .select('id, name, owner_user_id, status, logo_path')
         .eq('id', createdWsId)
         .maybeSingle();
 
@@ -360,6 +364,7 @@ export async function getOwnerWorkspace(
         name: await resolveOwnerWorkspaceName(wsRow?.name, createdWsId),
         ownerUserId: wsRow?.owner_user_id || userId,
         status: wsRow?.status || 'active',
+        logoUrl: businessPictureUrl(wsRow?.logo_path),
         role: 'owner',
       };
     }
@@ -981,6 +986,7 @@ export async function deleteSupabaseAccount(): Promise<void> {
       .eq('owner_user_id', userId);
     if (ownedErr) throw ownedErr;
     for (const { id: workspaceId } of ownedRows || []) {
+      await removeStoredPictures(workspaceId).catch(() => {});
       await supabase.from('messages').delete().eq('workspace_id', workspaceId);
       await supabase.from('conversations').delete().eq('workspace_id', workspaceId);
       await supabase.from('knowledge_documents').delete().eq('workspace_id', workspaceId);

@@ -865,6 +865,9 @@ function AppContent() {
           onRetryWorkspace={() => void loadData()}
           onSwitchWorkspace={handleSwitchWorkspace}
           onLeftWorkspace={handleLeftWorkspace}
+          onPictureChanged={(logoUrl) =>
+            setActiveWorkspace((prev) => (prev ? { ...prev, logoUrl } : prev))
+          }
           onUserUpdated={(updated) => {
             setUser(updated);
             const updatedBiz =
