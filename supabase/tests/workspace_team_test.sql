@@ -26,6 +26,13 @@ create function public.is_workspace_member(p_workspace_id uuid) returns boolean 
 create function public.is_workspace_owner(p_workspace_id uuid) returns boolean language sql stable security definer set search_path to '' as $$
   select exists (select 1 from public.workspace_members wm join public.workspaces w on w.id = wm.workspace_id
     where wm.workspace_id = p_workspace_id and wm.user_id = (select auth.uid()) and wm.member_role = 'owner' and w.status = 'active') $$;
+create schema storage; grant usage on schema storage to authenticated;
+create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
+create table storage.objects (id uuid default gen_random_uuid(), bucket_id text, name text);
+alter table storage.objects enable row level security; grant all on storage.objects to authenticated;
+create function storage.foldername(name text) returns text[] language sql immutable as $$ select (string_to_array(name, '/'))[1:cardinality(string_to_array(name, '/')) - 1] $$;
+revoke all on public.workspaces from authenticated; grant select, update (name) on public.workspaces to authenticated;
+create policy workspaces_update_owner on public.workspaces for update to authenticated using (public.is_workspace_owner(id)) with check (public.is_workspace_owner(id));
 alter table public.workspaces enable row level security; alter table public.workspace_members enable row level security;
 alter table public.conversations enable row level security; alter table public.agents enable row level security;
 create policy s on public.workspaces for select to authenticated using (public.is_workspace_member(id));
@@ -40,11 +47,14 @@ create policy agents_update on public.agents for update to authenticated using (
 -- Running it twice must be safe.
 \ir ../migrations/20261225100000_workspace_team.sql
 
+\ir ../migrations/20261226210000_workspace_name_and_picture.sql
+\ir ../migrations/20261226210000_workspace_name_and_picture.sql
+
 -- a = owner A, b = owner B, c = staff, d = unconfirmed email
 insert into auth.users values
  ('00000000-0000-0000-0000-00000000000a','Owner@A.com',now()), ('00000000-0000-0000-0000-00000000000b','b@b.com',now()),
  ('00000000-0000-0000-0000-00000000000c','Staff@C.com',now()), ('00000000-0000-0000-0000-00000000000d','d@d.com',null);
-insert into public.profiles select id, split_part(email,'@',1) from auth.users;
+insert into public.profiles (id, full_name) select id, split_part(email,'@',1) from auth.users;
 insert into public.workspaces select ('10000000-0000-0000-0000-00000000000'||right(id::text,1))::uuid, 'Shop '||right(id::text,1), id from auth.users;
 insert into public.workspace_members select id, owner_user_id, 'owner' from public.workspaces;
 insert into public.conversations (workspace_id, customer_name) values ('10000000-0000-0000-0000-00000000000a','Musa'), ('10000000-0000-0000-0000-00000000000b','Bola');
@@ -61,7 +71,18 @@ set role authenticated;
 \set B '''10000000-0000-0000-0000-00000000000b'''
 
 select be('a');
+select fails($q$select create_workspace_invite('10000000-0000-0000-0000-00000000000a','staff@c.com')$q$, 'inviting before the business has a name');
+reset role; update profiles set business_name = 'Shop a' where id::text like '%0a'; update workspaces set name = 'Owner Person' where id = :A; set role authenticated;
 select create_workspace_invite(:A, '  STAFF@c.com ') as inv \gset
+select ok((select name from workspaces where id = :A) = 'Shop a', 'the workspace takes the business name');
+update workspaces set logo_path = '10000000-0000-0000-0000-00000000000a/abc-1.webp' where id = :A;
+select ok((select logo_path from workspaces where id = :A) is not null, 'owner sets a picture');
+select fails($q$update workspaces set logo_path = '10000000-0000-0000-0000-00000000000b/x.webp' where id = '10000000-0000-0000-0000-00000000000a'$q$, 'using another shop''s picture');
+select fails($q$update workspaces set logo_path = 'https://bad.example/x.png' where id = '10000000-0000-0000-0000-00000000000a'$q$, 'using an outside picture');
+insert into storage.objects (bucket_id, name) values ('business-pictures', '10000000-0000-0000-0000-00000000000a/abc-1.webp');
+select fails($q$insert into storage.objects (bucket_id, name) values ('business-pictures', '10000000-0000-0000-0000-00000000000b/x.webp')$q$, 'uploading into another shop''s folder');
+set role anon; select ok((select workspace_name||' '||logo_path from get_workspace_invite_preview(:'inv')) like 'Shop a %abc-1.webp', 'signed-out person with the link sees the business');
+set role authenticated;
 select ok(create_workspace_invite(:A, 'staff@c.com') = :'inv', 'inviting the same email again renews one invite');
 select ok((select count(*) from list_workspace_invites(:A)) = 1, 'owner sees the open invite');
 select fails($q$select create_workspace_invite('10000000-0000-0000-0000-00000000000a','not an email')$q$, 'bad email');
@@ -88,6 +109,7 @@ select ok((select string_agg(customer_name, ',') from conversations) = 'Musa', '
 update conversations set customer_name = 'Musa B';
 select ok((select customer_name from conversations) = 'Musa B', 'staff can work on a chat');
 with d as (delete from conversations returning 1) select ok((select count(*) from d) = 0, 'staff cannot delete chats');
+select fails($q$insert into storage.objects (bucket_id, name) values ('business-pictures', '10000000-0000-0000-0000-00000000000a/y.webp')$q$, 'staff uploading a picture');
 with u as (update agents set workspace_id = workspace_id returning 1) select ok((select count(*) from u) = 0, 'staff cannot change the agent');
 select ok((select count(*) from workspace_members) = 2, 'staff reads only own membership rows');
 select ok((select string_agg(member_role||':'||in_use, ',') from list_my_workspaces()) = 'owner:false,member:true', 'staff has two workspaces');
@@ -139,7 +161,7 @@ insert into auth.users values ('00000000-0000-0000-0000-0000000000e1','New@G.com
 select ok((select full_name from profiles where id::text like '%e1') = 'New Staff', 'invited new account gets a profile');
 select ok(not exists (select 1 from workspaces where owner_user_id::text like '%e1'), 'invited new account is NOT made an owner');
 select ok((select count(*) from workspaces w join token_wallets t on t.workspace_id = w.id join workspace_members m on m.workspace_id = w.id and m.member_role = 'owner'
-  where w.owner_user_id::text like '%f1' and w.name = 'Plain Person') = 1, 'a normal new account still gets its own workspace and wallet');
+  where w.owner_user_id::text like '%f1' and w.name = 'My Workspace') = 1, 'a normal new account still gets its own workspace and wallet');
 set role authenticated; select set_config('test.uid', '00000000-0000-0000-0000-0000000000e1', false);
 select ok(respond_to_workspace_invite(:'inv', true) = :A, 'new account joins the team');
 select ok((select string_agg(member_role, ',') from list_my_workspaces()) = 'member', 'and is a member only');

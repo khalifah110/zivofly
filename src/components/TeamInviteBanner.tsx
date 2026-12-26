@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Loader2, Users } from 'lucide-react';
 import { toast } from 'sonner';
-import { MyInvite, displayWorkspaceName, listMyInvites, respondToInvite } from '../lib/team';
+import { MyInvite, displayWorkspaceName, getInvitePreview, listMyInvites, respondToInvite } from '../lib/team';
 
 interface TeamInviteBannerProps {
   userId: string;
@@ -10,13 +10,23 @@ interface TeamInviteBannerProps {
 
 export const TeamInviteBanner: React.FC<TeamInviteBannerProps> = ({ userId, onJoined }) => {
   const [invites, setInvites] = useState<MyInvite[]>([]);
+  const [pictures, setPictures] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     listMyInvites()
       .then((rows) => {
-        if (!cancelled) setInvites(rows || []);
+        if (cancelled) return;
+        setInvites(rows || []);
+        for (const { invite_id: id } of rows || []) {
+          getInvitePreview(id)
+            .then((preview) => {
+              const logoUrl = preview?.logoUrl;
+              if (!cancelled && logoUrl) setPictures((prev) => ({ ...prev, [id]: logoUrl }));
+            })
+            .catch(() => {});
+        }
       })
       .catch((err) => console.warn('[Zivofly] Could not load team invites:', err));
     return () => {
@@ -54,9 +64,17 @@ export const TeamInviteBanner: React.FC<TeamInviteBannerProps> = ({ userId, onJo
             className="surface-card flex flex-wrap items-center justify-between gap-4 p-5"
           >
             <div className="flex items-center gap-3 min-w-0">
-              <div className="size-10 rounded-xl bg-accent flex items-center justify-center shrink-0">
-                <Users className="size-5 text-primary" />
-              </div>
+              {pictures[invite.invite_id] ? (
+                <img
+                  src={pictures[invite.invite_id]}
+                  alt=""
+                  className="size-10 rounded-xl object-cover border border-border shrink-0"
+                />
+              ) : (
+                <div className="size-10 rounded-xl bg-accent flex items-center justify-center shrink-0">
+                  <Users className="size-5 text-primary" />
+                </div>
+              )}
               <div className="min-w-0">
                 <div className="text-sm font-medium text-foreground break-words">
                   {invite.invited_by_name || 'The owner'} invited you to join {teamName}

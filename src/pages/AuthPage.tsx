@@ -4,7 +4,7 @@ import { AlertCircle, ArrowLeft, Loader2, CheckCircle2, Users } from 'lucide-rea
 import { User } from '../types';
 import { apiFetch } from '../lib/api';
 import { supabase } from '../lib/supabaseClient';
-import { rememberInvite } from '../lib/team';
+import { displayWorkspaceName, getInvitePreview, rememberInvite } from '../lib/team';
 
 interface AuthPageProps {
   onSignInSuccess: (user: User) => void;
@@ -35,6 +35,13 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onSignInSuccess, onNavigate 
     const inviteId = params.get('invite');
     return inviteId ? { invite_id: inviteId, email: params.get('email') || '' } : null;
   });
+  const [inviter, setInviter] = useState<{ name: string; logoUrl?: string } | null>(null);
+  useEffect(() => {
+    if (!supabase || !teamInvite) return;
+    getInvitePreview(teamInvite.invite_id)
+      .then(setInviter)
+      .catch(() => {});
+  }, [teamInvite]);
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -238,9 +245,21 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onSignInSuccess, onNavigate 
 
           {teamInvite && mode !== 'forgot_password' && (
             <div className="mt-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-700 dark:text-emerald-300 flex items-start gap-2">
-              <Users className="size-4 shrink-0 mt-0.5" />
+              {inviter?.logoUrl ? (
+                <img src={inviter.logoUrl} alt="" className="size-10 rounded-lg object-cover shrink-0" />
+              ) : (
+                <Users className="size-4 shrink-0 mt-0.5" />
+              )}
               <span>
-                You are invited to join a team. Use the email that was invited
+                {inviter ? (
+                  <strong>
+                    {displayWorkspaceName({ name: inviter.name, member_role: 'member' })} invited you
+                    to join their team.
+                  </strong>
+                ) : (
+                  'You are invited to join a team.'
+                )}{' '}
+                Use the email that was invited
                 {teamInvite.email ? ` (${teamInvite.email})` : ''}, with Google or a password. If you already have an account, sign in.
               </span>
             </div>

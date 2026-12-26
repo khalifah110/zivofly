@@ -16,9 +16,10 @@ import { toast } from 'sonner';
 import { User, Agent, ChannelConnection, OwnerWorkspace } from '../types';
 import { apiFetch } from '../lib/api';
 import { DeleteAccountModal } from '../components/DeleteAccountModal';
+import { BusinessPicture } from '../components/BusinessPicture';
 import { CreateWorkspaceButton } from '../components/CreateWorkspaceButton';
 import { TeamInviteBar, TeamSection } from '../components/TeamSection';
-import { MyWorkspace, displayWorkspaceName, listMyWorkspaces } from '../lib/team';
+import { MyWorkspace, displayWorkspaceName, listMyWorkspaces, savedBusinessName } from '../lib/team';
 import { supabase } from '../lib/supabaseClient';
 
 interface ProfilePageProps {
@@ -30,6 +31,7 @@ interface ProfilePageProps {
   onRetryWorkspace?: () => void;
   onSwitchWorkspace: (workspaceId: string) => void;
   onLeftWorkspace: () => void;
+  onPictureChanged: (logoUrl: string) => void;
   onUserUpdated: (updatedUser: User) => void;
   onAccountDeleted: () => void;
   onNavigate: (path: string) => void;
@@ -45,6 +47,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   onRetryWorkspace,
   onSwitchWorkspace,
   onLeftWorkspace,
+  onPictureChanged,
   onUserUpdated,
   onAccountDeleted,
   onNavigate,
@@ -234,7 +237,14 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
           {/* Avatar and Identity */}
           <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 pb-5 border-b border-border">
             <div className="relative">
-              {user?.avatarUrl ? (
+              {supabase && activeWorkspace && !isStaff ? (
+                <BusinessPicture
+                  workspace={activeWorkspace}
+                  personPhotoUrl={user?.avatarUrl}
+                  initials={getInitials(user?.name, user?.email)}
+                  onChanged={onPictureChanged}
+                />
+              ) : user?.avatarUrl ? (
                 <img
                   src={user.avatarUrl}
                   alt={user.name || 'User avatar'}
@@ -245,7 +255,9 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                   {getInitials(user?.name, user?.email)}
                 </div>
               )}
-              <span className="absolute -bottom-1 -right-1 size-4 rounded-full bg-emerald-500 ring-2 ring-card" />
+              {(!supabase || !activeWorkspace || isStaff) && (
+                <span className="absolute -bottom-1 -right-1 size-4 rounded-full bg-emerald-500 ring-2 ring-card" />
+              )}
             </div>
 
             <div className="space-y-1">
@@ -318,6 +330,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
             {supabase && activeWorkspace && !isStaff && (
               <TeamInviteBar
                 workspace={activeWorkspace}
+                businessName={savedBusinessName(user?.businessName)}
                 onInvited={() => setTeamRefreshKey((key) => key + 1)}
               />
             )}
@@ -373,7 +386,11 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
             ) : (
               <div className="rounded-xl border border-border bg-muted/30 px-3.5 py-2.5 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
-                  <Building2 className="size-3.5 text-muted-foreground shrink-0" />
+                  {activeWorkspace.logoUrl ? (
+                    <img src={activeWorkspace.logoUrl} alt="" className="size-6 rounded-md object-cover shrink-0" />
+                  ) : (
+                    <Building2 className="size-3.5 text-muted-foreground shrink-0" />
+                  )}
                   <span className="text-xs font-semibold text-foreground truncate">
                     {activeWorkspace.name || 'My Workspace'}
                   </span>

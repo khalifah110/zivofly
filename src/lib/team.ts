@@ -58,6 +58,88 @@ export const createTeamInvite = (workspaceId: string, email: string) =>
     p_email: email,
   });
 
+const PICTURE_BUCKET = 'business-pictures';
+const PICTURE_SIZE = 256;
+
+export function businessPictureUrl(path?: string | null): string | undefined {
+  if (!supabase || !path) return undefined;
+  return supabase.storage.from(PICTURE_BUCKET).getPublicUrl(path).data.publicUrl;
+}
+
+/** Who sent the invite. Works before signing in. */
+export async function getInvitePreview(
+  inviteId: string
+): Promise<{ name: string; logoUrl?: string } | null> {
+  const rows = await callTeamFunction<{ workspace_name: string; logo_path: string | null }[]>(
+    'get_workspace_invite_preview',
+    { p_invite_id: inviteId }
+  );
+  const row = rows?.[0];
+  return row ? { name: row.workspace_name, logoUrl: businessPictureUrl(row.logo_path) } : null;
+}
+
+/** Crops to a small square, so any phone photo uploads fast. */
+async function toSquarePicture(file: File): Promise<Blob> {
+  const image = await createImageBitmap(file).catch(() => {
+    throw new Error('This file is not a picture we can read. Use a JPG or PNG.');
+  });
+  const side = Math.min(image.width, image.height);
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = PICTURE_SIZE;
+  const context = canvas.getContext('2d')!;
+  context.fillStyle = '#ffffff';
+  context.fillRect(0, 0, PICTURE_SIZE, PICTURE_SIZE);
+  context.drawImage(
+    image,
+    (image.width - side) / 2,
+    (image.height - side) / 2,
+    side,
+    side,
+    0,
+    0,
+    PICTURE_SIZE,
+    PICTURE_SIZE
+  );
+  return new Promise((resolve, reject) =>
+    canvas.toBlob(
+      (blob) => (blob ? resolve(blob) : reject(new Error('Could not prepare the picture.'))),
+      'image/jpeg',
+      0.9
+    )
+  );
+}
+
+/** Deletes the workspace's stored pictures, except the one in use. */
+export async function removeStoredPictures(workspaceId: string, keepPath?: string): Promise<void> {
+  if (!supabase) return;
+  const bucket = supabase.storage.from(PICTURE_BUCKET);
+  const { data: files } = await bucket.list(workspaceId);
+  const old = (files || []).map((f) => `${workspaceId}/${f.name}`).filter((p) => p !== keepPath);
+  if (old.length > 0) await bucket.remove(old);
+}
+
+export async function uploadBusinessPicture(workspaceId: string, file: File): Promise<string> {
+  if (!supabase) throw new Error('Supabase client is not configured.');
+  const picture = await toSquarePicture(file);
+  // A new name each time, so browsers never show the old picture
+  const path = `${workspaceId}/${crypto.randomUUID()}.jpg`;
+  const { error: uploadError } = await supabase.storage
+    .from(PICTURE_BUCKET)
+    .upload(path, picture, { contentType: 'image/jpeg' });
+  if (uploadError) throw new Error(uploadError.message);
+
+  const { data, error } = await supabase
+    .from('workspaces')
+    .update({ logo_path: path })
+    .eq('id', workspaceId)
+    .select('id')
+    .maybeSingle();
+  if (error || !data) throw new Error(error?.message || 'Could not save the picture.');
+
+  void removeStoredPictures(workspaceId, path).catch(() => {});
+  return businessPictureUrl(path)!;
+}
+
 export const cancelTeamInvite = (inviteId: string) =>
   callTeamFunction<null>('cancel_workspace_invite', { p_invite_id: inviteId });
 
@@ -69,6 +151,12 @@ export const removeTeamMember = (workspaceId: string, userId: string) =>
 
 export const leaveWorkspace = (workspaceId: string) =>
   callTeamFunction<null>('leave_workspace', { p_workspace_id: workspaceId });
+
+/** The name an owner saved, or '' when it is still empty or a placeholder. */
+export function savedBusinessName(name?: string | null): string {
+  const trimmed = (name || '').trim();
+  return trimmed === 'My Business' || trimmed === 'My Workspace' ? '' : trimmed;
+}
 
 /** Name shown for a workspace whose owner has not entered a business name yet. */
 export function displayWorkspaceName(workspace: Pick<MyWorkspace, 'name' | 'member_role'>): string {
