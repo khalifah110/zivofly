@@ -55,18 +55,18 @@ export const TeamSection: React.FC<TeamSectionProps> = ({ workspace, onLeft }) =
     if (isOwner) void loadTeam();
   }, [isOwner, loadTeam]);
 
-  const copyInviteLink = async (inviteEmail: string) => {
+  const copyInviteLink = async (invite: TeamInvite) => {
     try {
-      await navigator.clipboard.writeText(buildInviteLink(inviteEmail));
+      await navigator.clipboard.writeText(buildInviteLink(invite));
       toast.success('Invite link copied. Send it to your staff.');
     } catch {
       toast.error('Could not copy the link. Use the WhatsApp button instead.');
     }
   };
 
-  const whatsAppShareUrl = (inviteEmail: string) =>
+  const whatsAppShareUrl = (invite: TeamInvite) =>
     `https://wa.me/?text=${encodeURIComponent(
-      `You are invited to join ${workspace.name} on Zivofly. Open this link and use the email ${inviteEmail}: ${buildInviteLink(inviteEmail)}`
+      `You are invited to join ${workspace.name} on Zivofly. Open this link and use the email ${invite.email}: ${buildInviteLink(invite)}`
     )}`;
 
   const handleInvite = async (e: React.FormEvent) => {
@@ -126,7 +126,7 @@ export const TeamSection: React.FC<TeamSectionProps> = ({ workspace, onLeft }) =
 
   if (!isOwner) {
     return (
-      <div className="surface-card p-6 sm:p-7 flex flex-wrap items-center justify-between gap-4">
+      <div className="border-t border-border pt-5 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <Users className="size-5 text-primary shrink-0" />
           <div>
@@ -152,9 +152,9 @@ export const TeamSection: React.FC<TeamSectionProps> = ({ workspace, onLeft }) =
   }
 
   return (
-    <div id="team-section" className="surface-card p-6 sm:p-7 space-y-5">
+    <div id="team-section" className="border-t border-border pt-5 space-y-4">
       <div>
-        <h2 className="text-xl font-bold text-foreground">Team</h2>
+        <h3 className="text-sm font-bold text-foreground">Invite your team</h3>
         <p className="mt-1 text-xs text-muted-foreground leading-relaxed">
           Invite staff to answer customer chats in your Inbox. Staff cannot see billing or change your
           agents and channels.
@@ -244,7 +244,7 @@ export const TeamSection: React.FC<TeamSectionProps> = ({ workspace, onLeft }) =
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <a
-                  href={whatsAppShareUrl(invite.email)}
+                  href={whatsAppShareUrl(invite)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className={smallButtonClass}
@@ -254,7 +254,7 @@ export const TeamSection: React.FC<TeamSectionProps> = ({ workspace, onLeft }) =
                 </a>
                 <button
                   type="button"
-                  onClick={() => void copyInviteLink(invite.email)}
+                  onClick={() => void copyInviteLink(invite)}
                   className={smallButtonClass}
                 >
                   <Copy className="size-3.5" />

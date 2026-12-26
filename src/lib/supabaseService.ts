@@ -430,59 +430,9 @@ export async function getOrCreateUserWorkspace(
     return memberWs.workspace_id;
   }
 
-  // 3. Ensure profile exists before creating workspace (in case FK references profiles)
-  try {
-    const { data: existingProfile } = await supabase
-      .from('profiles')
-      .select('id')
-      .eq('id', userId)
-      .maybeSingle();
-
-    if (!existingProfile) {
-      await supabase.from('profiles').upsert(
-        {
-          id: userId,
-          email: userEmail || '',
-          full_name: userName || userEmail?.split('@')[0] || 'User',
-          business_name: businessName || '',
-        },
-        { onConflict: 'id' }
-      );
-    }
-  } catch (e) {
-    console.warn('[Zivofly] Profile ensure warning:', e);
-  }
-
-  // 4. Create a new workspace for this real user
-  const cleanedInitialBiz = cleanBusinessName(businessName, userName);
-  const wsName = cleanedInitialBiz || 'My Workspace';
-  const { data: createdWs, error: wsError } = await supabase
-    .from('workspaces')
-    .insert({
-      owner_user_id: userId,
-      name: wsName,
-      status: 'active',
-    })
-    .select('id')
-    .single();
-
-  if (wsError || !createdWs?.id) {
-    throw wsError || new Error('Failed to provision user workspace in Supabase');
-  }
-
-  // 5. Link user in workspace_members
-  try {
-    await supabase.from('workspace_members').insert({
-      workspace_id: createdWs.id,
-      user_id: userId,
-      member_role: 'owner',
-    });
-  } catch (e) {
-    console.warn('[Zivofly] workspace_members insert warning:', e);
-  }
-
-  workspaceCache.set(userId, createdWs.id);
-  return createdWs.id;
+  // Workspaces are created by the database at sign-up, or by the user's own choice (create_my_workspace).
+  // Never here: an invited person must not become an owner without asking for it.
+  throw new Error('You do not have a workspace yet.');
 }
 
 /**

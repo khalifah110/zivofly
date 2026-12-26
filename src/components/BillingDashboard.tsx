@@ -340,7 +340,7 @@ export const BillingDashboard: React.FC = () => {
   });
 
   return (
-    <div className="min-h-screen bg-background text-foreground transition-colors selection:bg-primary/20">
+    <div className="min-h-screen bg-background text-foreground transition-colors">
       {/* Executive Ambient Glow Background */}
       <div className="relative mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8 space-y-10">
         {/* Top Breadcrumb & Executive Title Header */}

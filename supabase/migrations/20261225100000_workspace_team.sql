@@ -3,6 +3,9 @@
 --
 -- An invite belongs to one email address. Only a signed-in user whose confirmed email matches
 -- can see or accept it, so the invite link itself carries no secret.
+--
+-- Roles are per workspace (workspace_members.member_role), so one person can be the owner of their
+-- own workspace and a member of someone else's. public.user_roles is for Zivofly admins only.
 
 create table if not exists public.workspace_invites (
   id uuid primary key default gen_random_uuid(),
@@ -43,6 +46,89 @@ create or replace function private.current_confirmed_email()
 returns text language sql stable security definer set search_path to '' as $$
   select lower(btrim(u.email)) from auth.users u
   where u.id = (select auth.uid()) and u.email_confirmed_at is not null;
+$$;
+
+-- Runs for every new account (email or Google). Before, it always made the person an owner. Now an
+-- invited person gets only a profile: they join the team as a member, or choose to create their own
+-- workspace later. Everyone else gets a workspace exactly as before.
+create or replace function public.handle_new_auth_user()
+returns trigger language plpgsql security definer set search_path to '' as $$
+declare
+  v_name text;
+  v_workspace_id uuid;
+begin
+  v_name := coalesce(
+    nullif(new.raw_user_meta_data ->> 'business_name', ''),
+    nullif(new.raw_user_meta_data ->> 'full_name', ''),
+    nullif(new.raw_user_meta_data ->> 'name', ''),
+    'My Workspace'
+  );
+
+  insert into public.profiles(id, email, full_name, business_name)
+  values (
+    new.id,
+    new.email,
+    coalesce(
+      nullif(new.raw_user_meta_data ->> 'full_name', ''),
+      nullif(new.raw_user_meta_data ->> 'name', ''),
+      ''
+    ),
+    coalesce(nullif(new.raw_user_meta_data ->> 'business_name', ''), '')
+  )
+  on conflict (id) do update
+  set email = excluded.email, updated_at = now();
+
+  if exists (
+    select 1 from public.workspace_invites i
+    join public.workspaces w on w.id = i.workspace_id and w.status = 'active'
+    where i.email = lower(btrim(new.email)) and i.status = 'pending' and i.expires_at > now()
+  ) then
+    return new;
+  end if;
+
+  insert into public.workspaces(name, owner_user_id)
+  values (v_name, new.id)
+  returning id into v_workspace_id;
+
+  insert into public.workspace_members(workspace_id, user_id, member_role)
+  values (v_workspace_id, new.id, 'owner');
+
+  insert into public.token_wallets(workspace_id)
+  values (v_workspace_id)
+  on conflict (workspace_id) do nothing;
+
+  return new;
+end;
+$$;
+
+-- For someone who has no workspace of their own yet. Returns the existing one if there is one.
+create or replace function public.create_my_workspace()
+returns uuid language plpgsql security definer set search_path to '' as $$
+declare
+  v_user_id uuid := (select auth.uid());
+  v_workspace_id uuid;
+begin
+  if private.current_confirmed_email() is null then
+    raise exception 'Confirm your email address first.' using errcode = '42501';
+  end if;
+  insert into public.workspaces(name, owner_user_id)
+  select coalesce(
+    (select nullif(btrim(p.business_name), '') from public.profiles p where p.id = v_user_id),
+    'My Workspace'
+  ), v_user_id
+  on conflict (owner_user_id) do nothing
+  returning id into v_workspace_id;
+  if v_workspace_id is null then
+    select w.id into v_workspace_id from public.workspaces w where w.owner_user_id = v_user_id;
+    return v_workspace_id;
+  end if;
+  insert into public.workspace_members(workspace_id, user_id, member_role)
+  values (v_workspace_id, v_user_id, 'owner');
+  insert into public.token_wallets(workspace_id)
+  values (v_workspace_id)
+  on conflict (workspace_id) do nothing;
+  return v_workspace_id;
+end;
 $$;
 
 -- Every workspace the signed-in user can open. in_use: it already has an agent or a channel.
@@ -211,6 +297,7 @@ do $$
 declare f text;
 begin
   foreach f in array array[
+    'public.create_my_workspace()',
     'public.list_my_workspaces()',
     'public.list_workspace_members(uuid)',
     'public.list_workspace_invites(uuid)',

@@ -16,6 +16,7 @@ import { toast } from 'sonner';
 import { User, Agent, ChannelConnection, OwnerWorkspace } from '../types';
 import { apiFetch } from '../lib/api';
 import { DeleteAccountModal } from '../components/DeleteAccountModal';
+import { CreateWorkspaceButton } from '../components/CreateWorkspaceButton';
 import { TeamSection } from '../components/TeamSection';
 import { MyWorkspace, displayWorkspaceName, listMyWorkspaces } from '../lib/team';
 import { supabase } from '../lib/supabaseClient';
@@ -324,6 +325,10 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
               </button>
             </div>
           </form>
+
+          {supabase && activeWorkspace && (
+            <TeamSection workspace={activeWorkspace} onLeft={onLeftWorkspace} />
+          )}
         </div>
 
         {/* Workspace Quick Overview & Actions (5 cols) */}
@@ -392,6 +397,15 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
               </div>
             )}
 
+            {isStaff && workspaces.length > 0 && !workspaces.some((w) => w.member_role === 'owner') && (
+              <div className="space-y-2">
+                <p className="text-[11px] text-muted-foreground leading-relaxed">
+                  Do you have your own business too? You can own a workspace and stay in this team.
+                </p>
+                <CreateWorkspaceButton onCreated={onSwitchWorkspace} />
+              </div>
+            )}
+
             {!isStaff && (
             <>
             <div className="grid grid-cols-2 gap-3">
@@ -452,10 +466,6 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
           </div>
         </div>
       </div>
-
-      {supabase && activeWorkspace && (
-        <TeamSection workspace={activeWorkspace} onLeft={onLeftWorkspace} />
-      )}
 
       {/* ============================================================ */}
       {/* DANGER ZONE: ACCOUNT DELETION                                */}

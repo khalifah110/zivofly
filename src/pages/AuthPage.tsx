@@ -4,6 +4,7 @@ import { AlertCircle, ArrowLeft, Loader2, CheckCircle2, Users } from 'lucide-rea
 import { User } from '../types';
 import { apiFetch } from '../lib/api';
 import { supabase } from '../lib/supabaseClient';
+import { rememberInvite } from '../lib/team';
 
 interface AuthPageProps {
   onSignInSuccess: (user: User) => void;
@@ -28,9 +29,11 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onSignInSuccess, onNavigate 
     return '';
   });
   // Opened from a team invite link
-  const [isTeamInvite] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    return new URLSearchParams(window.location.search).get('invite') === '1';
+  const [teamInvite] = useState(() => {
+    if (typeof window === 'undefined') return null;
+    const params = new URLSearchParams(window.location.search);
+    const inviteId = params.get('invite');
+    return inviteId ? { invite_id: inviteId, email: params.get('email') || '' } : null;
   });
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -91,6 +94,8 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onSignInSuccess, onNavigate 
       return;
     }
 
+    if (teamInvite) rememberInvite(teamInvite);
+
     try {
       const endpoint = mode === 'signup' ? '/api/auth/register' : '/api/auth/login';
       const emailRedirectTo =
@@ -148,10 +153,13 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onSignInSuccess, onNavigate 
     try {
       if (supabase) {
         const redirectTo = `${window.location.origin}/dashboard`;
+        if (teamInvite) rememberInvite(teamInvite);
         const { error } = await supabase.auth.signInWithOAuth({
           provider: 'google',
           options: {
             redirectTo,
+            // Google opens on the invited email, so the person does not pick another account
+            ...(teamInvite?.email ? { queryParams: { login_hint: teamInvite.email } } : {}),
           },
         });
         if (error) {
@@ -228,12 +236,12 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onSignInSuccess, onNavigate 
             </div>
           )}
 
-          {isTeamInvite && mode !== 'forgot_password' && (
+          {teamInvite && mode !== 'forgot_password' && (
             <div className="mt-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-700 dark:text-emerald-300 flex items-start gap-2">
               <Users className="size-4 shrink-0 mt-0.5" />
               <span>
                 You are invited to join a team. Use the email that was invited
-                {email ? ` (${email})` : ''}. If you already have an account, sign in.
+                {teamInvite.email ? ` (${teamInvite.email})` : ''}, with Google or a password. If you already have an account, sign in.
               </span>
             </div>
           )}

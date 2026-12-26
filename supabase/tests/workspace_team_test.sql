@@ -10,12 +10,13 @@ create schema auth; create schema private;
 grant usage on schema public, auth to anon, authenticated;
 alter default privileges in schema public grant all on tables to anon, authenticated;
 alter default privileges in schema public grant execute on functions to anon, authenticated;
-create table auth.users (id uuid primary key, email varchar, email_confirmed_at timestamptz);
+create table auth.users (id uuid primary key, email varchar, email_confirmed_at timestamptz, raw_user_meta_data jsonb);
 create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
-create table public.profiles (id uuid primary key, full_name text not null default '');
-create table public.workspaces (id uuid primary key, name text not null, owner_user_id uuid not null, status text not null default 'active');
+create table public.profiles (id uuid primary key, email text, full_name text not null default '', business_name text not null default '', updated_at timestamptz not null default now());
+create table public.workspaces (id uuid primary key default gen_random_uuid(), name text not null, owner_user_id uuid not null unique, status text not null default 'active');
 create table public.workspace_members (workspace_id uuid references public.workspaces on delete cascade, user_id uuid references auth.users on delete cascade,
   member_role text not null default 'member' check (member_role in ('owner','member')), created_at timestamptz not null default now(), primary key (workspace_id, user_id));
+create table public.token_wallets (workspace_id uuid primary key references public.workspaces on delete cascade);
 create table public.agents (id uuid primary key default gen_random_uuid(), workspace_id uuid not null);
 create table public.channel_connections (id uuid primary key default gen_random_uuid(), workspace_id uuid not null);
 create table public.conversations (id uuid primary key default gen_random_uuid(), workspace_id uuid not null, customer_name text);
@@ -125,5 +126,25 @@ with d as (delete from conversations returning 1) select ok((select count(*) fro
 set role anon; select set_config('test.uid', '', false);
 select fails('select * from list_my_workspaces()', 'signed-out visitor');
 select fails($q$select create_workspace_invite('10000000-0000-0000-0000-00000000000a','x@x.com')$q$, 'signed-out visitor inviting');
+reset role;
+
+-- New accounts: the live sign-up trigger
+create trigger on_auth_user_created after insert on auth.users for each row execute function public.handle_new_auth_user();
+select be('a'); select remove_workspace_member(:A, wm.user_id) from workspace_members wm where workspace_id = :A and member_role = 'member';
+update workspace_invites set status = 'cancelled' where status = 'pending';
+set role authenticated; select create_workspace_invite(:A, 'new@g.com') as inv \gset
+reset role;
+insert into auth.users values ('00000000-0000-0000-0000-0000000000e1','New@G.com',now(),'{"full_name":"New Staff"}'),
+  ('00000000-0000-0000-0000-0000000000f1','plain@g.com',now(),'{"full_name":"Plain Person"}');
+select ok((select full_name from profiles where id::text like '%e1') = 'New Staff', 'invited new account gets a profile');
+select ok(not exists (select 1 from workspaces where owner_user_id::text like '%e1'), 'invited new account is NOT made an owner');
+select ok((select count(*) from workspaces w join token_wallets t on t.workspace_id = w.id join workspace_members m on m.workspace_id = w.id and m.member_role = 'owner'
+  where w.owner_user_id::text like '%f1' and w.name = 'Plain Person') = 1, 'a normal new account still gets its own workspace and wallet');
+set role authenticated; select set_config('test.uid', '00000000-0000-0000-0000-0000000000e1', false);
+select ok(respond_to_workspace_invite(:'inv', true) = :A, 'new account joins the team');
+select ok((select string_agg(member_role, ',') from list_my_workspaces()) = 'member', 'and is a member only');
+select ok(create_my_workspace() = create_my_workspace(), 'member creates own workspace, once');
+select ok((select string_agg(member_role, ',') from list_my_workspaces()) = 'owner,member', 'one email is now owner and member');
+select be('d'); select fails('select create_my_workspace()', 'creating a workspace with an unconfirmed email');
 reset role;
 \echo ALL TEAM TESTS PASSED

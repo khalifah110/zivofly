@@ -35,6 +35,9 @@ async function callTeamFunction<T>(name: string, args?: Record<string, unknown>)
 
 export const listMyWorkspaces = () => callTeamFunction<MyWorkspace[]>('list_my_workspaces');
 
+/** Gives the signed-in user a workspace of their own, next to any team they joined. */
+export const createMyWorkspace = () => callTeamFunction<string>('create_my_workspace');
+
 export const listMyInvites = () => callTeamFunction<MyInvite[]>('list_my_workspace_invites');
 
 export const respondToInvite = (inviteId: string, accept: boolean) =>
@@ -77,7 +80,58 @@ export function displayWorkspaceName(workspace: Pick<MyWorkspace, 'name' | 'memb
 /**
  * The link holds no secret: the invite opens only for a signed-in user with this confirmed email.
  */
-export function buildInviteLink(email: string): string {
-  const params = new URLSearchParams({ mode: 'signup', invite: '1', email });
+export function buildInviteLink(invite: Pick<TeamInvite, 'invite_id' | 'email'>): string {
+  const params = new URLSearchParams({ mode: 'signup', invite: invite.invite_id, email: invite.email });
   return `${window.location.origin}/auth?${params.toString()}`;
+}
+
+const PENDING_INVITE_KEY = 'zivofly_pending_team_invite';
+
+/** Keeps the invite while the person goes to Google, or to their mailbox, and comes back. */
+export function rememberInvite(invite: Pick<TeamInvite, 'invite_id' | 'email'>): void {
+  try {
+    localStorage.setItem(PENDING_INVITE_KEY, JSON.stringify(invite));
+  } catch {
+    // ignore storage failures: the person still sees the invite after signing in
+  }
+}
+
+export type InviteOutcome =
+  | { status: 'joined'; workspaceId: string; teamName: string }
+  | { status: 'wrong_email'; invitedEmail: string }
+  | { status: 'closed' };
+
+/**
+ * Joins the team when the person signed in from an invite link, whichever way they signed in.
+ * Returns `null` when there is nothing to do.
+ */
+export async function acceptRememberedInvite(userEmail: string): Promise<InviteOutcome | null> {
+  let pending: Pick<TeamInvite, 'invite_id' | 'email'> | null = null;
+  try {
+    pending = JSON.parse(localStorage.getItem(PENDING_INVITE_KEY) || 'null');
+  } catch {
+    // ignore unreadable value
+  }
+  if (!pending?.invite_id) return null;
+
+  if ((pending.email || '').toLowerCase() !== userEmail.toLowerCase()) {
+    localStorage.removeItem(PENDING_INVITE_KEY);
+    return { status: 'wrong_email', invitedEmail: pending.email };
+  }
+
+  const invite = ((await listMyInvites()) || []).find((i) => i.invite_id === pending.invite_id);
+  if (invite) {
+    const workspaceId = await respondToInvite(invite.invite_id, true);
+    localStorage.removeItem(PENDING_INVITE_KEY);
+    return {
+      status: 'joined',
+      workspaceId,
+      teamName: displayWorkspaceName({ name: invite.workspace_name, member_role: 'member' }),
+    };
+  }
+
+  // Staff may use the same link again just to sign in
+  const alreadyInTeam = ((await listMyWorkspaces()) || []).some((w) => w.member_role === 'member');
+  localStorage.removeItem(PENDING_INVITE_KEY);
+  return alreadyInTeam ? null : { status: 'closed' };
 }
